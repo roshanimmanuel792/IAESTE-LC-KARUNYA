@@ -11,6 +11,7 @@ const titles = {
   president: 'President',
   pr: 'PR',
   finance: 'Finance',
+  itda: 'ITDA',
 } as const;
 const desks = portfolios.filter((p) => canAccess(member.role, p));
 const showFaculty = canAccess(member.role, 'faculty');

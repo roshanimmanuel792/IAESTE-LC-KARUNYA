@@ -83,7 +83,7 @@ if (Astro.request.method === 'POST') {
           )
           .bind(portfolio, id)
           .run();
-        // ITDA is a real LC portfolio on the preference form, but not a portal login role yet.
+        // Assigning ITDA sets members.role = itda (desk at /portal/itda).
         const existing = await db().prepare(`SELECT email FROM members WHERE email = ?`).bind(row.email).first();
         if (existing && roles.includes(portfolio as Role)) {
           await db().prepare(`UPDATE members SET role = ? WHERE email = ?`).bind(portfolio, row.email).run();

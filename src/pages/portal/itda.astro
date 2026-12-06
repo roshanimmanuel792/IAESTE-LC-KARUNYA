@@ -1,0 +1,247 @@
+---
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import PortalNav from '../../components/PortalNav.astro';
+import { db, writeAudit, type Offer } from '../../lib/db';
+import {
+  itdaTemplateStatusLabel,
+  modeLabel,
+  parseInternshipMode,
+  parseItdaTemplateStatus,
+  parseOfferSource,
+  sourceLabel,
+  type ItdaTemplateStatus,
+} from '../../lib/members';
+
+const me = Astro.locals.member!;
+const messages: Record<string, string> = {
+  completed: 'Marked Completed Template Design for Offers.',
+  pending: 'Moved back to Templates Design Pending.',
+};
+const errors: string[] = [];
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const id = String(form.get('id') ?? '').trim().slice(0, 36);
+  const status = parseItdaTemplateStatus(String(form.get('status') ?? ''));
+  const ip = Astro.request.headers.get('cf-connecting-ip') ?? '';
+  if (!id || !status) {
+    errors.push('Invalid checklist update.');
+  } else {
+    const offer = await db()
+      .prepare(
+        `SELECT id, offer_number FROM offers
+         WHERE id = ? AND COALESCE(lifecycle, CASE WHEN is_open = 1 THEN 'released' ELSE 'closed' END) IN ('released', 'closed')`,
+      )
+      .bind(id)
+      .first<{ id: string; offer_number: string }>();
+    if (!offer) {
+      errors.push('That released offer was not found.');
+    } else {
+      await db()
+        .prepare(
+          `UPDATE offers SET itda_template_status = ? WHERE id = ?`,
+        )
+        .bind(status, id)
+        .run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: status === 'completed' ? 'itda_template_completed' : 'itda_template_pending',
+        entity: id,
+        detail: offer.offer_number,
+        ip,
+      });
+      return Astro.redirect(`/portal/itda?msg=${status}`);
+    }
+  }
+}
+
+let offers: Offer[] = [];
+let failed = false;
+try {
+  const { results } = await db()
+    .prepare(
+      `SELECT * FROM offers
+       WHERE COALESCE(lifecycle, CASE WHEN is_open = 1 THEN 'released' ELSE 'closed' END) IN ('released', 'closed')
+       ORDER BY
+         CASE COALESCE(itda_template_status, 'pending') WHEN 'pending' THEN 0 ELSE 1 END,
+         created_at DESC`,
+    )
+    .all<Offer>();
+  offers = results ?? [];
+} catch (e) {
+  console.error(e);
+  failed = true;
+}
+
+const viewRaw = Astro.url.searchParams.get('view') ?? 'pending';
+const view: 'pending' | 'completed' | 'all' =
+  viewRaw === 'completed' || viewRaw === 'all' ? viewRaw : 'pending';
+
+const statusOf = (o: Offer): ItdaTemplateStatus =>
+  parseItdaTemplateStatus(o.itda_template_status) ?? 'pending';
+
+const filtered = offers.filter((o) => (view === 'all' ? true : statusOf(o) === view));
+const pendingCount = offers.filter((o) => statusOf(o) === 'pending').length;
+const completedCount = offers.filter((o) => statusOf(o) === 'completed').length;
+
+const offerType = (o: Offer) => {
+  const src = parseOfferSource(o.source);
+  const mode = parseInternshipMode(o.mode);
+  const parts = [
+    src ? sourceLabel(src) : o.source || 'Offer',
+    mode ? modeLabel(mode) : '',
+  ].filter(Boolean);
+  return parts.join(' · ');
+};
+
+const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+---
+
+<Layout title="ITDA portfolio">
+  <PageIntro
+    label="Portfolio"
+    title="ITDA <br />desk."
+    lede="Interactive templates for every offer Admin releases. Tick Templates Designed when the pack is ready."
+  >
+    <PortalNav />
+  </PageIntro>
+
+  <section class="container stack section-tight">
+    {msg && <p class="notice notice--ok" role="status">{msg}</p>}
+    {failed && (
+      <p class="notice notice--error" role="alert">
+        Could not load ITDA data. Apply migration 0022 if needed.
+      </p>
+    )}
+    {errors.length > 0 && (
+      <div class="notice notice--error" role="alert">
+        <ul>{errors.map((e) => <li>{e}</li>)}</ul>
+      </div>
+    )}
+
+    <p class="label">Templates Designed checklist</p>
+    <p class="hint muted">
+      Released and closed offers appear here. Pending starts as Templates Design Pending; tick when done.
+    </p>
+
+    <ul class="itda-views" aria-label="Checklist filter">
+      <li>
+        <a class="link" href="/portal/itda?view=pending" aria-current={view === 'pending' ? 'page' : undefined}>
+          Pending ({pendingCount})
+        </a>
+      </li>
+      <li>
+        <a class="link" href="/portal/itda?view=completed" aria-current={view === 'completed' ? 'page' : undefined}>
+          Completed ({completedCount})
+        </a>
+      </li>
+      <li>
+        <a class="link" href="/portal/itda?view=all" aria-current={view === 'all' ? 'page' : undefined}>
+          All ({offers.length})
+        </a>
+      </li>
+    </ul>
+
+    {filtered.length === 0 ? (
+      <p class="muted">
+        {failed
+          ? 'Checklist unavailable until the database is migrated.'
+          : view === 'pending'
+            ? 'No offers waiting on template design.'
+            : view === 'completed'
+              ? 'No completed template designs yet.'
+              : 'No released offers yet.'}
+      </p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Offer</th>
+              <th>Type</th>
+              <th>Checklist</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((o) => {
+              const status = statusOf(o);
+              return (
+                <tr>
+                  <td>
+                    <strong>{o.offer_number}</strong>
+                    <br />
+                    <span class="muted">{o.country}</span>
+                    {o.pdf_key && (
+                      <>
+                        <br />
+                        <a class="link" href={`/offers/${o.id}/pdf`} target="_blank" rel="noopener">PDF ↗</a>
+                      </>
+                    )}
+                  </td>
+                  <td>{offerType(o)}</td>
+                  <td>
+                    <span class:list={['check', status === 'completed' && 'check--done']}>
+                      {itdaTemplateStatusLabel(status)}
+                    </span>
+                  </td>
+                  <td class="actions">
+                    {status === 'pending' ? (
+                      <form method="post">
+                        <input type="hidden" name="id" value={o.id} />
+                        <input type="hidden" name="status" value="completed" />
+                        <button class="link" type="submit">Mark designed</button>
+                      </form>
+                    ) : (
+                      <form method="post">
+                        <input type="hidden" name="id" value={o.id} />
+                        <input type="hidden" name="status" value="pending" />
+                        <button class="link muted" type="submit">Reopen</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</Layout>
+
+<style>
+  .itda-views {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-5);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .itda-views a[aria-current='page'] { font-weight: 600; text-decoration: underline; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  th, td {
+    text-align: left;
+    padding: 0.75rem 1rem 0.75rem 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    vertical-align: top;
+  }
+  th { font-weight: 500; color: var(--muted); }
+  .check { display: inline-block; max-width: 16rem; line-height: 1.35; }
+  .check--done { color: #2e7d4f; }
+  .actions { white-space: nowrap; }
+  .actions form { margin: 0; }
+  .actions button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+</style>

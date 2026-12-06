@@ -11,6 +11,7 @@ export const portfolios = [
   'president',
   'pr',
   'finance',
+  'itda',
 ] as const;
 export type Portfolio = (typeof portfolios)[number];
 /** Faculty keeps a gated /portal/faculty desk but is not listed with LC portfolios. */
@@ -28,6 +29,7 @@ export const roles: Role[] = [
   'president',
   'pr',
   'finance',
+  'itda',
   'super',
 ];
 export type Member = { email: string; name: string; register_number: string; role: Role; division: string; created_at: string };
@@ -40,7 +42,7 @@ export const canAccess = (role: Role | null | undefined, p: Desk) =>
   (p === 'cma' && role === 'admin') ||
   (p === 'incoming' && role === 'admin');
 
-const portfolioHomes: Role[] = ['admin', 'outgoing', 'hr', 'cma', 'incoming', 'faculty', 'president', 'pr', 'finance'];
+const portfolioHomes: Role[] = ['admin', 'outgoing', 'hr', 'cma', 'incoming', 'faculty', 'president', 'pr', 'finance', 'itda'];
 
 /** Where a member lands after signing in. Super → workspace launcher. */
 export const home = (role: Role) =>
@@ -82,6 +84,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     president: [{ title: 'President overview', detail: 'Read-only institutional counts and links.', href: '/portal/president' }],
     pr: [{ title: 'PR media desk', detail: 'Posters/gallery support for Admin, HR, Incoming.', href: '/portal/pr' }],
     finance: [{ title: 'PFA, covenant & stipend', detail: 'Finance SOP: placement fees + incoming stipends.', href: '/portal/finance' }],
+    itda: [{ title: 'Offer templates', detail: 'Interactive templates for Admin-released offers.', href: '/portal/itda' }],
     super: [
       { title: 'Admin workspace', detail: 'Offer release, membership, nominate.', href: '/portal/admin' },
       { title: 'Audit & outbox', detail: 'Security trail and email queue.', href: '/portal/admin/audit' },
@@ -730,6 +733,14 @@ export type StipendStatus = (typeof stipendStatuses)[number];
 export const parseStipendStatus = (raw: string | null | undefined): StipendStatus | null =>
   stipendStatuses.includes(raw as StipendStatus) ? (raw as StipendStatus) : null;
 
+/** ITDA checklist for interactive offer templates (ADMIN SOP). */
+export const itdaTemplateStatuses = ['pending', 'completed'] as const;
+export type ItdaTemplateStatus = (typeof itdaTemplateStatuses)[number];
+export const parseItdaTemplateStatus = (raw: string | null | undefined): ItdaTemplateStatus | null =>
+  itdaTemplateStatuses.includes(raw as ItdaTemplateStatus) ? (raw as ItdaTemplateStatus) : null;
+export const itdaTemplateStatusLabel = (s: ItdaTemplateStatus) =>
+  s === 'completed' ? 'Completed Template Design for Offers' : 'Templates Design Pending';
+
 /** Finance SOP: PFA (Exchange) or Covenant (Global). */
 export const placementDocTypes = ['pfa', 'covenant'] as const;
 export type PlacementDocType = (typeof placementDocTypes)[number];
@@ -751,7 +762,7 @@ export const parsePreferenceStatus = (raw: string | null | undefined): Preferenc
   preferenceStatuses.includes(raw as PreferenceStatus) ? (raw as PreferenceStatus) : null;
 export const preferenceStatusLabel = (s: PreferenceStatus) => (s === 'assigned' ? 'Assigned' : 'Submitted');
 
-/** Assignable desks from preference form (excludes member/super). ITDA is LC portfolio; no portal desk yet. */
+/** Assignable desks from preference form (excludes member/super). */
 export const assignablePortfolios = [
   'admin',
   'outgoing',
@@ -803,6 +814,7 @@ export const workspaceTiles = [
   { id: 'president', title: 'President', href: '/portal/president', portfolio: 'president' as const },
   { id: 'pr', title: 'Public Relations', href: '/portal/pr', portfolio: 'pr' as const },
   { id: 'finance', title: 'Finance', href: '/portal/finance', portfolio: 'finance' as const },
+  { id: 'itda', title: 'ITDA', href: '/portal/itda', portfolio: 'itda' as const },
   { id: 'audit', title: 'Audit log', href: '/portal/admin/audit', portfolio: 'admin' as const },
   { id: 'outbox', title: 'Email outbox', href: '/portal/admin/outbox', portfolio: 'admin' as const },
   { id: 'faculty', title: 'Faculty', href: '/portal/faculty', portfolio: 'faculty' as const, kind: 'faculty' as const },

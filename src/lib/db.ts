@@ -20,6 +20,7 @@ export type Offer = {
   divisions: string; // newline-separated; blank = all members
   release_opens_at: string; // unused (legacy columns; always saved blank)
   release_closes_at: string;
+  itda_template_status: string; // pending | completed (ITDA interactive templates)
   created_at: string;
 };
 

@@ -16,8 +16,9 @@ const titles = {
   president: 'President',
   pr: 'PR',
   finance: 'Finance',
+  itda: 'ITDA',
 } as const;
-const title = titles[portfolio as Portfolio];
+const title = titles[portfolio as keyof typeof titles];
 ---
 
 <Layout title={`${title} portfolio`}>

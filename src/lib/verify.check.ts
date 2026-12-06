@@ -26,6 +26,8 @@ import {
   home,
   hostStageLabel,
   hostStages,
+  itdaTemplateStatusLabel,
+  parseItdaTemplateStatus,
   incomingActivityKindLabel,
   incomingActivityKinds,
   incomingStageLabel,
@@ -117,6 +119,17 @@ assert.equal(home('president'), '/portal/president');
 assert.equal(home('pr'), '/portal/pr');
 assert.equal(home('finance'), '/portal/finance');
 assert.equal(home('hr'), '/portal/hr');
+assert.equal(home('itda'), '/portal/itda');
+assert.equal(canAccess('itda', 'itda'), true);
+assert.equal(canAccess('member', 'itda'), false);
+assert.equal(canAccess('admin', 'itda'), false);
+assert.equal(parseItdaTemplateStatus('pending'), 'pending');
+assert.equal(parseItdaTemplateStatus('completed'), 'completed');
+assert.equal(parseItdaTemplateStatus('done'), null);
+assert.equal(itdaTemplateStatusLabel('pending'), 'Templates Design Pending');
+assert.equal(itdaTemplateStatusLabel('completed'), 'Completed Template Design for Offers');
+assert.ok(nextStepsFor('itda').some((s) => s.href.includes('/portal/itda')));
+assert.ok(workspaceTiles.some((t) => t.id === 'itda' && t.href === '/portal/itda'));
 assert.equal(canAccess('cma', 'cma'), true);
 assert.equal(canAccess('member', 'cma'), false);
 assert.equal(canAccess('incoming', 'incoming'), true);
