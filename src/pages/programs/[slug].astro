@@ -26,7 +26,7 @@ const { p, next } = Astro.props as { p: Program; next: Program };
     </dl>
     <div class="stack body" data-reveal="stagger">
       {p.body.map((para) => <p>{para}</p>)}
-      <div><Button href="/get-involved">Get involved</Button></div>
+      <div data-get-involved><Button href="/get-involved">Get involved</Button></div>
     </div>
   </section>
 

@@ -1,7 +1,12 @@
 ---
 import { nav, cta, site } from '../data/site';
+import { isCoordinatorRole } from '../lib/auth';
+
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const current = (href: string) => (path === href || path.startsWith(href + '/') ? 'page' : undefined);
+const member = Astro.locals.member;
+const hideGetInvolved = !!(member && isCoordinatorRole(member.role));
+const menuLinks = hideGetInvolved ? nav : [...nav, cta];
 ---
 
 <header class="header" data-header>
@@ -17,9 +22,11 @@ const current = (href: string) => (path === href || path.startsWith(href + '/') 
       </ul>
     </nav>
 
-    <a class="btn cta" href={cta.href} aria-current={current(cta.href)} data-magnetic>
-      {cta.label} <span class="arrow" aria-hidden="true">→</span>
-    </a>
+    {!hideGetInvolved && (
+      <a class="btn cta" href={cta.href} aria-current={current(cta.href)} data-magnetic data-get-involved>
+        {cta.label} <span class="arrow" aria-hidden="true">→</span>
+      </a>
+    )}
 
     <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu" data-menu-btn>
       <span class="menu-label">Menu</span>
@@ -30,8 +37,10 @@ const current = (href: string) => (path === href || path.startsWith(href + '/') 
   <div id="menu" class="menu" data-theme="dark" inert>
     <nav class="container" aria-label="Mobile">
       <ul>
-        {[...nav, cta].map((l, i) => (
-          <li style={`--i:${i}`}><a href={l.href} aria-current={current(l.href)}><span class="index">0{i + 1}</span>{l.label}</a></li>
+        {menuLinks.map((l, i) => (
+          <li style={`--i:${i}`} data-get-involved={l.href === cta.href ? '' : undefined}>
+            <a href={l.href} aria-current={current(l.href)}><span class="index">0{i + 1}</span>{l.label}</a>
+          </li>
         ))}
       </ul>
       <p class="muted menu-foot">{site.email}</p>
@@ -42,12 +51,27 @@ const current = (href: string) => (path === href || path.startsWith(href + '/') 
 <script>
   let off: (() => void) | undefined;
 
+  async function syncGetInvolved() {
+    try {
+      const res = await fetch('/portal/me', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { role: string | null };
+      const core = !!data.role && data.role !== 'member';
+      document.querySelectorAll<HTMLElement>('[data-get-involved]').forEach((el) => {
+        el.hidden = core;
+      });
+    } catch {
+      /* stay with SSR default */
+    }
+  }
+
   function init() {
     const header = document.querySelector<HTMLElement>('[data-header]')!;
     const btn = header.querySelector<HTMLButtonElement>('[data-menu-btn]')!;
     const menu = header.querySelector<HTMLElement>('#menu')!;
     const main = document.getElementById('main')!;
     let ticking = false;
+    void syncGetInvolved();
 
     // The header is always the light, frosted bar; scrolling only makes it more compact.
     const update = () => {

@@ -55,39 +55,46 @@ export const canApplyOffers = (role: Role | null | undefined) => role === 'membe
 export const isCoordinatorRole = (role: Role | null | undefined) =>
   !!role && role !== 'member' && roles.includes(role);
 
-export type NextStep = { title: string; detail: string; href: string };
+export type NextStep = { title: string; href?: string; note?: string };
 
-/** Role-based Next Steps (navigation aid - not proof of completion). */
+/** Role-based Next Steps (titles only - navigation aid). */
 export const nextStepsFor = (role: Role): NextStep[] => {
+  if (role === 'member') {
+    return [
+      { title: 'Live offers', href: '/portal' },
+      {
+        title: 'Visa guidance',
+        href: '/portal/visa',
+        note: "We'll assist you with visa guidance after you're selected for an offer.",
+      },
+    ];
+  }
   const common: NextStep[] = [
-    { title: 'Check notifications', detail: 'Read portal updates for your account.', href: '/portal/notifications' },
-    { title: 'Open workspace launcher', detail: 'Jump to any desk you can access.', href: '/portal/workspace' },
+    { title: 'Notifications', href: '/portal/notifications' },
+    { title: 'Workspace', href: '/portal/workspace' },
   ];
   const byRole: Partial<Record<Role, NextStep[]>> = {
-    member: [
-      { title: 'Browse live offers', detail: 'Apply while the offer is Released and before the deadline (plus grace).', href: '/portal' },
-      { title: 'Visa guidance', detail: 'Read CMA country notes (guidance only).', href: '/portal/visa' },
-    ],
     admin: [
-      { title: 'Offer release & membership', detail: 'ADMIN SOP: release, screen, nominate; membership drive.', href: '/portal/admin' },
-      { title: 'Audit log', detail: 'Inspect recorded portal actions.', href: '/portal/admin/audit' },
-      { title: 'Email outbox', detail: 'Queue winner / correction / rejection style mails.', href: '/portal/admin/outbox' },
+      { title: 'Admin', href: '/portal/admin' },
+      { title: 'Audit log', href: '/portal/admin/audit' },
+      { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
-    outgoing: [{ title: 'Nomination to pre-departure', detail: 'Outgoing SOP: EP nomination, decision, Arrival Note.', href: '/portal/outgoing' }],
+    outgoing: [{ title: 'Outgoing', href: '/portal/outgoing' }],
     incoming: [
-      { title: 'Pre-arrival to settling in', detail: 'Incoming SOP: nomination, acceptance packet, buddies.', href: '/portal/incoming' },
-      { title: 'Faculty campaigns', detail: 'Open windows for faculty offer generation.', href: '/portal/incoming/campaigns' },
+      { title: 'Incoming', href: '/portal/incoming' },
+      { title: 'Faculty campaigns', href: '/portal/incoming/campaigns' },
     ],
-    faculty: [{ title: 'Faculty placements', detail: 'Submit internal offers while a campaign is open.', href: '/portal/faculty' }],
-    cma: [{ title: 'Mobility & visa', detail: 'CMA SOP: mobility tracker + country visa notes.', href: '/portal/cma' }],
-    hr: [{ title: 'Recruitment & preferences', detail: 'IR HR SOP: preference form, portfolio assignment, heads roster.', href: '/portal/hr' }],
-    president: [{ title: 'President overview', detail: 'Read-only institutional counts and links.', href: '/portal/president' }],
-    pr: [{ title: 'PR media desk', detail: 'Posters/gallery support for Admin, HR, Incoming.', href: '/portal/pr' }],
-    finance: [{ title: 'PFA, covenant & stipend', detail: 'Finance SOP: placement fees + incoming stipends.', href: '/portal/finance' }],
-    itda: [{ title: 'Offer templates', detail: 'Interactive templates for Admin-released offers.', href: '/portal/itda' }],
+    faculty: [{ title: 'Faculty', href: '/portal/faculty' }],
+    cma: [{ title: 'CMA', href: '/portal/cma' }],
+    hr: [{ title: 'HR', href: '/portal/hr' }],
+    president: [{ title: 'President', href: '/portal/president' }],
+    pr: [{ title: 'Public Relations', href: '/portal/pr' }],
+    finance: [{ title: 'Finance', href: '/portal/finance' }],
+    itda: [{ title: 'ITDA', href: '/portal/itda' }],
     super: [
-      { title: 'Admin workspace', detail: 'Offer release, membership, nominate.', href: '/portal/admin' },
-      { title: 'Audit & outbox', detail: 'Security trail and email queue.', href: '/portal/admin/audit' },
+      { title: 'Admin', href: '/portal/admin' },
+      { title: 'Audit log', href: '/portal/admin/audit' },
+      { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
   };
   return [...(byRole[role] ?? []), ...common];

@@ -1,13 +1,27 @@
 ---
+export const prerender = false;
 import Layout from '../layouts/Layout.astro';
 import PageIntro from '../components/PageIntro.astro';
 import Button from '../components/Button.astro';
 import { site } from '../data/site';
+import { isCoordinatorRole } from '../lib/members';
+
+const member = Astro.locals.member;
+if (member && isCoordinatorRole(member.role)) {
+  return Astro.redirect('/');
+}
 
 const ways: { who: string; title: string; text: string; cta: string; href?: string }[] = [
   { who: 'Students', title: 'Apply for an internship abroad', text: 'Applications are open for live offers. Check the Offers page and apply based on your interest.', cta: 'Apply', href: '/offers' },
-  { who: 'Volunteers', title: 'Join the committee', text: 'Help run exchanges, host interns and build partnerships. Recruitment opens each semester.', cta: 'Stay tuned for the Recruitment Drive' },
 ];
+if (!member || member.role !== 'member') {
+  ways.push({
+    who: 'Volunteers',
+    title: 'Join the committee',
+    text: 'Help run exchanges, host interns and build partnerships. Recruitment opens each semester.',
+    cta: 'Stay tuned for the Recruitment Drive',
+  });
+}
 ---
 
 <Layout title="Get involved" description="Apply for an internship, host a trainee, or join IAESTE LC Karunya.">

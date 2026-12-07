@@ -1,7 +1,9 @@
 ---
 import { canAccess, portfolios } from '../lib/auth';
+import { db, type NotificationRow } from '../lib/db';
 
 const member = Astro.locals.member!;
+const isMember = member.role === 'member';
 const titles = {
   admin: 'Admin',
   outgoing: 'Outgoing',
@@ -16,14 +18,37 @@ const titles = {
 const desks = portfolios.filter((p) => canAccess(member.role, p));
 const showFaculty = canAccess(member.role, 'faculty');
 const path = Astro.url.pathname.replace(/\/$/, '');
-const general = [
-  ['/portal', 'Home'],
-  ['/portal/workspace', 'Workspace'],
-  ['/portal/next-steps', 'Next Steps'],
-  ['/portal/notifications', 'Notifications'],
-  ['/portal/visa', 'Visa guidance'],
-] as const;
+const back = `${Astro.url.pathname}${Astro.url.search}` || '/portal';
+const general = isMember
+  ? ([
+      ['/portal', 'Home'],
+      ['/portal/next-steps', 'Next Steps'],
+      ['/portal/visa', 'Visa guidance'],
+    ] as const)
+  : ([
+      ['/portal', 'Home'],
+      ['/portal/workspace', 'Workspace'],
+      ['/portal/next-steps', 'Next Steps'],
+      ['/portal/notifications', 'Notifications'],
+      ['/portal/visa', 'Visa guidance'],
+    ] as const);
 const cur = (href: string) => (path === href || (href !== '/portal' && path.startsWith(`${href}/`)) ? 'page' : undefined);
+
+let notes: NotificationRow[] = [];
+let unread = 0;
+if (isMember) {
+  try {
+    const { results } = await db()
+      .prepare(`SELECT * FROM notifications WHERE email = ? ORDER BY created_at DESC LIMIT 50`)
+      .bind(member.email)
+      .all<NotificationRow>();
+    notes = results ?? [];
+    unread = notes.filter((n) => n.read !== 1).length;
+  } catch (e) {
+    console.error(e);
+  }
+}
+const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
 ---
 
 <nav class="portal-nav" aria-label="Portal">
@@ -31,6 +56,18 @@ const cur = (href: string) => (path === href || (href !== '/portal' && path.star
     <span class="tag">Portal</span>
     <ul>
       {general.map(([href, label]) => <li><a class="link" href={href} aria-current={cur(href)}>{label}</a></li>)}
+      {isMember && (
+        <li>
+          <button
+            class="link notify-open"
+            type="button"
+            data-open-notifications
+            onclick="document.getElementById('portal-notifications')?.showModal()"
+          >
+            Notifications{unread > 0 ? ` (${unread})` : ''}
+          </button>
+        </li>
+      )}
     </ul>
   </div>
   {desks.length > 0 && (
@@ -55,6 +92,83 @@ const cur = (href: string) => (path === href || (href !== '/portal' && path.star
   </div>
 </nav>
 
+{isMember && (
+  <dialog class="notify-dialog" id="portal-notifications" data-auto-open={openNotify ? '1' : undefined}>
+    <div class="notify-panel">
+      <header class="notify-head">
+        <p class="label">Notifications{unread ? ` · ${unread} unread` : ''}</p>
+        <form method="dialog"><button class="link muted" type="submit">Close</button></form>
+      </header>
+      {unread > 0 && (
+        <form class="notify-toolbar" method="post" action="/portal/notifications">
+          <input type="hidden" name="intent" value="read-all" />
+          <input type="hidden" name="back" value={back} />
+          <button class="link" type="submit">Mark all read</button>
+        </form>
+      )}
+      {notes.length === 0 ? (
+        <p class="muted">No notifications yet.</p>
+      ) : (
+        <ul class="notify-list">
+          {notes.map((n) => (
+            <li class:list={['notify-item', n.read !== 1 && 'unread']}>
+              <div class="what">
+                <strong>{n.title}</strong>
+                {n.body && <><br /><span class="muted">{n.body}</span></>}
+                <br />
+                <span class="muted">{n.created_at.replace('T', ' ').replace('Z', ' UTC')}</span>
+                {n.href && <> · <a class="link" href={n.href}>Open</a></>}
+              </div>
+              <div class="actions">
+                {n.read !== 1 && (
+                  <form method="post" action="/portal/notifications">
+                    <input type="hidden" name="intent" value="read" />
+                    <input type="hidden" name="id" value={n.id} />
+                    <input type="hidden" name="back" value={back} />
+                    <button class="link" type="submit">Mark read</button>
+                  </form>
+                )}
+                <form method="post" action="/portal/notifications">
+                  <input type="hidden" name="intent" value="clear" />
+                  <input type="hidden" name="id" value={n.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <button class="link muted" type="submit">Remove</button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </dialog>
+)}
+
+<script>
+  function bindNotifications() {
+    const dialog = document.getElementById('portal-notifications');
+    if (!(dialog instanceof HTMLDialogElement)) return;
+    if (!dialog.dataset.backdropBound) {
+      dialog.dataset.backdropBound = '1';
+      dialog.addEventListener('click', (e) => {
+        if (e.target === dialog) dialog.close();
+      });
+    }
+    document.querySelectorAll<HTMLElement>('[data-open-notifications]').forEach((btn) => {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        dialog.showModal();
+      });
+    });
+    if (dialog.dataset.autoOpen === '1') {
+      dialog.showModal();
+      delete dialog.dataset.autoOpen;
+    }
+  }
+  document.addEventListener('astro:page-load', bindNotifications);
+</script>
+
 <style>
   .portal-nav { display: grid; gap: var(--s-3); font-size: var(--fs-sm); max-width: 60rem; }
   .group { display: grid; grid-template-columns: 5rem 1fr; align-items: baseline; gap: var(--s-3); }
@@ -66,5 +180,41 @@ const cur = (href: string) => (path === href || (href !== '/portal' && path.star
   }
   .who { overflow-wrap: anywhere; }
   button { font: inherit; color: inherit; cursor: pointer; }
+  button.link, .notify-open {
+    background: none; border: 0; padding: 0;
+    background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+    transition: background-size var(--dur-base) var(--ease-out);
+    padding-bottom: 2px;
+  }
+  button.link:hover, .notify-open:hover { background-size: 100% 1px; }
   @media (max-width: 40rem) { .group { grid-template-columns: 1fr; gap: var(--s-1); } }
+
+  .notify-dialog {
+    border: 0;
+    padding: 0;
+    max-width: min(28rem, calc(100vw - 2rem));
+    width: 100%;
+    background: transparent;
+  }
+  .notify-dialog::backdrop { background: color-mix(in srgb, var(--ink) 45%, transparent); }
+  .notify-panel {
+    display: grid;
+    gap: var(--s-4);
+    padding: var(--s-5);
+    background: var(--bg, #fff);
+    border: 1px solid var(--line);
+    border-radius: var(--r-sm, 0.4rem);
+    max-height: min(70vh, 32rem);
+    overflow: auto;
+  }
+  .notify-head, .notify-toolbar, .notify-item .actions {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-3);
+  }
+  .notify-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
+  .notify-item {
+    display: grid; gap: var(--s-2);
+    padding-bottom: var(--s-3);
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  }
+  .notify-item.unread strong { font-weight: 650; }
 </style>

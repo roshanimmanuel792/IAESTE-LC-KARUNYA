@@ -3,33 +3,46 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
+import { safeNext } from '../../lib/auth';
 import { db, type NotificationRow } from '../../lib/db';
 
 const member = Astro.locals.member!;
+const isMember = member.role === 'member';
 const messages: Record<string, string> = {
   read: 'Marked as read.',
   cleared: 'Notification removed.',
+};
+
+const withNotify = (path: string) => {
+  const url = new URL(path, 'https://local.invalid');
+  url.searchParams.set('notify', '1');
+  return `${url.pathname}${url.search}`;
 };
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const intent = String(form.get('intent') ?? '');
   const id = String(form.get('id') ?? '').trim().slice(0, 36);
+  const back = safeNext(String(form.get('back') ?? '')) ?? '/portal';
   if (intent === 'read' && id) {
     await db()
       .prepare(`UPDATE notifications SET read = 1 WHERE id = ? AND email = ?`)
       .bind(id, member.email)
       .run();
-    return Astro.redirect('/portal/notifications?msg=read');
+    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=read');
   }
   if (intent === 'read-all') {
     await db().prepare(`UPDATE notifications SET read = 1 WHERE email = ? AND read = 0`).bind(member.email).run();
-    return Astro.redirect('/portal/notifications?msg=read');
+    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=read');
   }
   if (intent === 'clear' && id) {
     await db().prepare(`DELETE FROM notifications WHERE id = ? AND email = ?`).bind(id, member.email).run();
-    return Astro.redirect('/portal/notifications?msg=cleared');
+    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=cleared');
   }
+}
+
+if (isMember && Astro.request.method === 'GET') {
+  return Astro.redirect('/portal?notify=1');
 }
 
 let rows: NotificationRow[] = [];
@@ -49,7 +62,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 ---
 
 <Layout title="Notifications">
-  <PageIntro label="Portal" title="Your <br />notifications." lede="In-portal updates for this account. Email delivery (if queued) is tracked separately in Admin’s outbox.">
+  <PageIntro label="Portal" title="Your <br />notifications.">
     <PortalNav />
   </PageIntro>
 

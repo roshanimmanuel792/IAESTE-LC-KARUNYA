@@ -5,6 +5,9 @@ import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
 import { db, fmtBytes, type VisaGuide } from '../../lib/db';
 
+const member = Astro.locals.member!;
+const isMember = member.role === 'member';
+
 let guides: VisaGuide[] = [];
 let failed = false;
 try {
@@ -25,16 +28,20 @@ const open = guides.find((g) => g.id === openId) ?? guides[0];
   <PageIntro
     label="Portal"
     title="Visa <br />guidance."
-    lede="Country notes published by CMA. This is guidance only - Outgoing still owns pre-departure clearance."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container stack section-tight">
+    {isMember && (
+      <p class="notice">
+        We'll assist you with visa guidance after you're selected for an offer. Until then, focus on applications - country notes appear here when you need them.
+      </p>
+    )}
     {failed && <p class="notice notice--error" role="alert">Couldn't load visa guides right now.</p>}
-    {!failed && guides.length === 0 && <p class="notice">No published visa guides yet. Check back after CMA adds one.</p>}
+    {!failed && !isMember && guides.length === 0 && <p class="notice">No published visa guides yet. Check back after CMA adds one.</p>}
 
-    {guides.length > 0 && (
+    {!isMember && guides.length > 0 && (
       <div class="layout">
         <nav class="countries" aria-label="Countries">
           <p class="label">Countries</p>

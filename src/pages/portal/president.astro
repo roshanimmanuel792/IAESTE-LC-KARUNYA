@@ -71,16 +71,12 @@ const tiles = [
   <PageIntro
     label="Portfolio"
     title="President <br />overview."
-    lede="Read-only institutional counts. Inspect performance without changing decisions - use Admin / Incoming desks for actions."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
     {failed && <p class="notice notice--error" role="alert">Couldn’t load overview counts. Apply migrations through 0019 if needed.</p>}
-    <p class="notice">
-      President oversight view. You can monitor totals here; membership approvals, offer edits and stage changes stay with their owning desks.
-    </p>
     <p class="label">Live institutional overview</p>
     <ul class="tiles">
       {tiles.map((t) => (

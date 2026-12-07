@@ -12,13 +12,12 @@ const facultyTiles = visible.filter((t) => 'kind' in t && t.kind === 'faculty');
 ---
 
 <Layout title="Workspace">
-  <PageIntro label="Portal" title="IAESTE <br />workspace." lede="Open a desk. Access is enforced on every destination.">
+  <PageIntro label="Portal" title="IAESTE <br />workspace.">
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
     <p class="label">Desks · {member.role}</p>
-    <p class="hint muted">Tip: use the Desks row in the nav, or Open here. Next Steps is a short checklist for your role.</p>
     <ul class="rows list">
       {deskTiles.map((t) => (
         <li class="action-row">
@@ -45,5 +44,4 @@ const facultyTiles = visible.filter((t) => 'kind' in t && t.kind === 'faculty');
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--s-5); }
-  .hint { margin: 0; font-size: var(--fs-sm); max-width: 52ch; }
 </style>

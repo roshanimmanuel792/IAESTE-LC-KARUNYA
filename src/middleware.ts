@@ -4,17 +4,19 @@ import { db } from './lib/db';
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const path = ctx.url.pathname.replace(/\/$/, '') || '/';
-  if (!path.startsWith('/portal')) return next();
 
-  // Looked up on every request, so removing a member or changing a role takes effect immediately.
+  // Looked up when a session cookie exists so public SSR pages can hide member-only CTAs.
   const email = emailFromSession(ctx.cookies.get(sessionCookie)?.value);
   const member = email ? await db().prepare('SELECT * FROM members WHERE email = ?').bind(email).first<Member>() : null;
   ctx.locals.member = member;
+
+  if (!path.startsWith('/portal')) return next();
 
   const open =
     path === '/portal/login' ||
     path === '/portal/logout' ||
     path === '/portal/join' ||
+    path === '/portal/me' ||
     path.startsWith('/portal/auth/');
   const desk = path.split('/')[2] as Desk | undefined;
 

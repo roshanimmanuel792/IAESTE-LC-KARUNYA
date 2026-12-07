@@ -202,7 +202,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   <PageIntro
     label="Portfolio"
     title="Finance <br />desk."
-    lede="Finance SOP: PFA / Covenant tracking for nominated students, then Incoming stipend invoices. No bank transfer in this app."
   >
     <PortalNav />
   </PageIntro>
@@ -213,7 +212,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
 
     <p class="label" id="fees">Placement fees · PFA / Covenant ({fees.length})</p>
-    <p class="hint muted">Outgoing mails Finance after EP nomination. Track PFA (Exchange) or Covenant (Global) here through paid / refund.</p>
     <details class="panel" open={!!feeEditId || fees.length === 0}>
       <summary class="h2">{feeEditId ? 'Edit placement fee' : 'Add placement fee'}</summary>
       <form class="form" method="post">
@@ -359,7 +357,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--s-5); }
-  .hint { margin: 0; font-size: var(--fs-sm); max-width: 56ch; }
   .form .row { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
   .field { display: flex; flex-direction: column; gap: 0.35rem; }
   .send { display: flex; gap: var(--s-4); align-items: center; }

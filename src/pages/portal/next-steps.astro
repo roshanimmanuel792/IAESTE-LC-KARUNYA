@@ -3,46 +3,69 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { nextStepsFor } from '../../lib/members';
+import { db } from '../../lib/db';
+import { nextStepsFor, offerVisibleTo } from '../../lib/members';
 
 const member = Astro.locals.member!;
 const steps = nextStepsFor(member.role);
+
+let liveOffers = 0;
+if (member.role === 'member') {
+  try {
+    const { results } = await db()
+      .prepare(
+        `SELECT lifecycle, is_open, divisions, deadline, deadline_time FROM offers
+         WHERE COALESCE(lifecycle, CASE WHEN is_open = 1 THEN 'released' ELSE 'closed' END) = 'released'`,
+      )
+      .all<{ lifecycle: string; is_open: number; divisions: string; deadline: string; deadline_time: string }>();
+    liveOffers = (results ?? []).filter((o) => offerVisibleTo(o)).length;
+  } catch (e) {
+    console.error(e);
+  }
+}
 ---
 
 <Layout title="My Next Steps">
-  <PageIntro
-    label="Guidance"
-    title="What should I <br />do next?"
-    lede="Short checklist for your role. Navigation aid only, not proof of completion."
-  >
+  <PageIntro label="Guidance" title="What should I <br />do next?">
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
     <p class="label">Your workspace · {member.role}</p>
     <ol class="rows steps">
-      {steps.map((s, i) => (
-        <li class="action-row step">
-          <span class="index">{String(i + 1).padStart(2, '0')}</span>
-          <div class="what">
-            <strong>{s.title}</strong>
-          </div>
-          <span class="act"><a class="btn" href={s.href} aria-label={`Open: ${s.title}`}>Open <span class="arrow" aria-hidden="true">→</span></a></span>
-        </li>
-      ))}
+      {steps.map((s, i) => {
+        const emptyOffers = member.role === 'member' && s.href === '/portal' && liveOffers === 0;
+        const note = emptyOffers
+          ? 'New offers will be arriving soon. Be ready.'
+          : s.note;
+        return (
+          <li class="action-row step">
+            <span class="index">{String(i + 1).padStart(2, '0')}</span>
+            <div class="what">
+              <strong>{s.title}</strong>
+              {note && <p class="muted note">{note}</p>}
+            </div>
+            {s.href ? (
+              <span class="act">
+                <a class="btn" href={s.href} aria-label={`Open: ${s.title}`}>
+                  Open <span class="arrow" aria-hidden="true">→</span>
+                </a>
+              </span>
+            ) : (
+              <span class="act muted">-</span>
+            )}
+          </li>
+        );
+      })}
     </ol>
-    <p class="muted notice">
-      Each destination applies the portal’s normal authorization and workflow requirements. For multiple desks, use{' '}
-      <a class="link" href="/portal/workspace">Workspace</a>.
-    </p>
   </section>
 </Layout>
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--s-5); }
   .steps { list-style: none; margin-block: 0; padding: 0; }
-  /* Number | text | Open column, same right-hand button line as the desks list. */
   .step { grid-template-columns: 3rem minmax(0, 1fr) 11rem; }
   @media (max-width: 40rem) { .step { grid-template-columns: 2rem minmax(0, 1fr) 7.5rem; } }
   .index { align-self: center; font-variant-numeric: tabular-nums; color: var(--muted, #666); }
+  .note { margin: 0.25rem 0 0; font-size: var(--fs-sm); max-width: 36ch; }
 </style>
