@@ -6,7 +6,6 @@ import PortalNav from '../../components/PortalNav.astro';
 import { db, fmtDate, fmtDeadline, weeks, type Offer } from '../../lib/db';
 import {
   canApplyOffers,
-  home,
   hostStageLabel,
   internshipStageLabel,
   karunyaDivisions,
@@ -38,7 +37,6 @@ const live = all.filter((o) => offerVisibleTo(o));
 const offers = live.filter((o) => offerMatchesDivisionFilter(o, safeFilter));
 const applied = new Set(mine.map((a) => a.id));
 const first = member.name.split(' ')[0];
-const deskHome = home(member.role);
 ---
 
 <Layout title="Portal">
@@ -49,16 +47,6 @@ const deskHome = home(member.role);
   >
     <PortalNav />
   </PageIntro>
-
-  {!applicant && (
-    <section class="container section-tight">
-      <p class="notice">
-        This account is a <strong>{member.role}</strong> login, so Apply is off.
-        Open your desk: <a class="link" href={deskHome}>{deskHome}</a>
-        {' '}or the <a class="link" href="/portal/workspace">workspace launcher</a>.
-      </p>
-    </section>
-  )}
 
   <section class="container section-tight" aria-labelledby="open-title">
     <p class="label" id="open-title">Live offers ({offers.length}{safeFilter ? ` · ${safeFilter}` : ''})</p>

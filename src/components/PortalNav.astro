@@ -195,21 +195,29 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
   button.link:hover, .notify-open:hover { background-size: 100% 1px; }
   @media (max-width: 40rem) { .group { grid-template-columns: 1fr; gap: var(--s-1); } }
 
-  /* Tray sits under the site header, inset from the right edge (not flush). */
-  .notify-dialog {
-    position: fixed;
-    inset: calc(var(--header-h) + var(--s-3)) clamp(1.25rem, 5vw, 3.25rem) auto auto;
-    margin: 0;
+</style>
+
+<style is:global>
+  /* Global: modal <dialog> UA rules (left/right + margin:auto) ignore scoped Astro CSS. */
+  dialog.notify-dialog {
+    position: fixed !important;
+    top: calc(var(--header-h) + var(--s-3)) !important;
+    right: clamp(1.5rem, 6vw, 3.5rem) !important;
+    left: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    transform: none !important;
     border: 0;
     padding: 0;
-    width: min(22.5rem, calc(100vw - 2.5rem));
-    max-width: calc(100vw - 2.5rem);
+    width: min(22.5rem, calc(100vw - 3rem));
+    max-width: calc(100vw - 3rem);
     background: transparent;
+    color: inherit;
   }
-  .notify-dialog::backdrop {
+  dialog.notify-dialog::backdrop {
     background: color-mix(in srgb, var(--ink) 16%, transparent);
   }
-  .notify-panel {
+  dialog.notify-dialog .notify-panel {
     display: grid;
     gap: 0;
     background: var(--bg);
@@ -219,7 +227,7 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
     max-height: min(68vh, 28rem);
     overflow: auto;
   }
-  .notify-head {
+  dialog.notify-dialog .notify-head {
     position: sticky;
     top: 0;
     z-index: 1;
@@ -232,30 +240,34 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
     background: color-mix(in srgb, var(--bg) 92%, var(--surface));
     border-bottom: 1px solid var(--line);
   }
-  .notify-title { display: grid; gap: 0.15rem; }
-  .unread-count { font-size: var(--fs-xs); }
-  .notify-tools {
+  dialog.notify-dialog .notify-title { display: grid; gap: 0.15rem; }
+  dialog.notify-dialog .unread-count { font-size: var(--fs-xs); }
+  dialog.notify-dialog .notify-tools {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3) var(--s-4);
   }
-  .empty { margin: 0; padding: var(--s-5); font-size: var(--fs-sm); }
-  .notify-list { list-style: none; margin: 0; padding: 0; }
-  .notify-item {
+  dialog.notify-dialog .empty { margin: 0; padding: var(--s-5); font-size: var(--fs-sm); }
+  dialog.notify-dialog .notify-list { list-style: none; margin: 0; padding: 0; }
+  dialog.notify-dialog .notify-item {
     display: grid;
     gap: var(--s-2);
     padding: var(--s-4) var(--s-5);
     border-bottom: 1px solid var(--line);
   }
-  .notify-item:last-child { border-bottom: 0; }
-  .notify-item.unread { background: color-mix(in srgb, var(--surface) 55%, transparent); }
-  .notify-item .what { display: grid; gap: 0.25rem; }
-  .notify-item .body, .notify-item .meta { margin: 0; font-size: var(--fs-sm); }
-  .notify-item .actions {
+  dialog.notify-dialog .notify-item:last-child { border-bottom: 0; }
+  dialog.notify-dialog .notify-item.unread { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  dialog.notify-dialog .notify-item .what { display: grid; gap: 0.25rem; }
+  dialog.notify-dialog .notify-item .body,
+  dialog.notify-dialog .notify-item .meta { margin: 0; font-size: var(--fs-sm); }
+  dialog.notify-dialog .notify-item .actions {
     display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4);
   }
   @media (max-width: 40rem) {
-    .notify-dialog {
-      inset: calc(var(--header-h) + var(--s-2)) var(--s-3) auto var(--s-3);
+    dialog.notify-dialog {
+      top: calc(var(--header-h) + var(--s-2)) !important;
+      right: var(--s-3) !important;
+      left: var(--s-3) !important;
       width: auto;
+      max-width: none;
     }
   }
 </style>
