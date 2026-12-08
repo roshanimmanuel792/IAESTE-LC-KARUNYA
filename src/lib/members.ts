@@ -76,7 +76,6 @@ export const nextStepsFor = (role: Role): NextStep[] => {
   const byRole: Partial<Record<Role, NextStep[]>> = {
     admin: [
       { title: 'Admin', href: '/portal/admin' },
-      { title: 'Audit log', href: '/portal/admin/audit' },
       { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
     outgoing: [{ title: 'Outgoing', href: '/portal/outgoing' }],
@@ -93,7 +92,6 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     itda: [{ title: 'ITDA', href: '/portal/itda' }],
     super: [
       { title: 'Admin', href: '/portal/admin' },
-      { title: 'Audit log', href: '/portal/admin/audit' },
       { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
   };
@@ -822,7 +820,6 @@ export const workspaceTiles = [
   { id: 'pr', title: 'Public Relations', href: '/portal/pr', portfolio: 'pr' as const },
   { id: 'finance', title: 'Finance', href: '/portal/finance', portfolio: 'finance' as const },
   { id: 'itda', title: 'ITDA', href: '/portal/itda', portfolio: 'itda' as const },
-  { id: 'audit', title: 'Audit log', href: '/portal/admin/audit', portfolio: 'admin' as const },
   { id: 'outbox', title: 'Email outbox', href: '/portal/admin/outbox', portfolio: 'admin' as const },
   { id: 'faculty', title: 'Faculty', href: '/portal/faculty', portfolio: 'faculty' as const, kind: 'faculty' as const },
 ] as const;

@@ -11,14 +11,14 @@ export function missionStory(desktop: boolean) {
   const card = desktop ? 'inset(28% 6% 28% 62% round 10px)' : 'inset(64% 6% 8% 6% round 10px)';
 
   gsap
-    .timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: sec, start: 'top top', end: 'bottom bottom', scrub: 0.6 } })
-    .fromTo(words, { opacity: 0.16 }, { opacity: 1, stagger: 0.1, duration: 1 }, 0)
-    .fromTo(q('[data-media]'), { clipPath: card, opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.6)
-    .to(q('[data-copy]'), { opacity: 0, y: -60, duration: 1.4 }, 3.0)
-    .to(q('[data-media]'), { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 2 }, 3.0)
-    .fromTo(q('[data-media] img'), { scale: 1.3 }, { scale: 1, duration: 2 }, 3.0)
-    .fromTo(q('[data-statement]'), { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 1 }, 4.6)
-    .to({}, { duration: 0.6 }); // hold the final frame briefly
+    .timeline({ defaults: { ease: 'none' }, scrollTrigger: { trigger: sec, start: 'top top', end: 'bottom bottom', scrub: 0.45 } })
+    .fromTo(words, { opacity: 0.16 }, { opacity: 1, stagger: 0.08, duration: 0.8 }, 0)
+    .fromTo(q('[data-media]'), { clipPath: card, opacity: 0 }, { opacity: 1, duration: 0.45 }, 0.45)
+    .to(q('[data-copy]'), { opacity: 0, y: -40, duration: 0.9 }, 1.6)
+    .to(q('[data-media]'), { clipPath: 'inset(0% 0% 0% 0% round 0px)', duration: 1.2 }, 1.6)
+    .fromTo(q('[data-media] img'), { scale: 1.25 }, { scale: 1, duration: 1.2 }, 1.6)
+    .fromTo(q('[data-statement]'), { opacity: 0, y: 28 }, { opacity: 1, y: 0, duration: 0.7 }, 2.5)
+    .to({}, { duration: 0.35 }); // brief hold on the final frame
 }
 
 /** Split-screen story: left column swaps as each right-hand visual passes the centre. */

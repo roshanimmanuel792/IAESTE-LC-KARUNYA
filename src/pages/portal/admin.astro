@@ -507,16 +507,6 @@ const zipJob = (o: Offer, list: Application[]) =>
     <PortalNav />
   </PageIntro>
 
-  <section class="container section-tight">
-    <p class="label">Ops desks</p>
-    <p class="muted">
-      <a class="link" href="/portal/admin/audit">Audit log</a>
-      · <a class="link" href="/portal/admin/outbox">Email outbox</a>
-      · <a class="link" href="/portal/workspace">Workspace launcher</a>
-      · <a class="link" href="/portal/next-steps">Next Steps</a>
-    </p>
-  </section>
-
   <section class="container stack section-tight">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
     {failed && <p class="notice notice--error" role="alert">Couldn't load offers from the database. Please try again shortly.</p>}
