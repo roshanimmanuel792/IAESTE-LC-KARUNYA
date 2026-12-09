@@ -1,0 +1,162 @@
+---
+import { db, type NotificationRow } from '../lib/db';
+
+const member = Astro.locals.member!;
+const back = `${Astro.url.pathname}${Astro.url.search}` || '/portal';
+
+let notes: NotificationRow[] = [];
+try {
+  const { results } = await db()
+    .prepare(`SELECT * FROM notifications WHERE email = ? ORDER BY created_at DESC LIMIT 50`)
+    .bind(member.email)
+    .all<NotificationRow>();
+  notes = results ?? [];
+} catch (e) {
+  console.error(e);
+}
+const unread = notes.filter((n) => n.read !== 1).length;
+const openNotify = Astro.url.searchParams.get('notify') === '1';
+---
+
+<button class="link notify-open" type="button" data-open-notifications aria-controls="portal-notifications">
+  Notifications{unread > 0 && <span class="notify-badge">{unread}</span>}
+</button>
+
+<div class:list={['notify-root', openNotify && 'is-open']} id="portal-notifications" hidden={!openNotify}>
+  <button class="notify-scrim" type="button" data-close-notifications aria-label="Dismiss notifications"></button>
+  <aside class="notify-panel" role="dialog" aria-modal="true" aria-label="Notifications">
+    <header class="notify-head">
+      <div class="notify-title">
+        <p class="label">Notifications</p>
+        {unread > 0 && <span class="muted unread-count">{unread} unread</span>}
+      </div>
+      <div class="notify-tools">
+        {unread > 0 && (
+          <form method="post" action="/portal/notifications">
+            <input type="hidden" name="intent" value="read-all" />
+            <input type="hidden" name="back" value={back} />
+            <button class="link" type="submit">Mark all read</button>
+          </form>
+        )}
+        <button class="link muted" type="button" data-close-notifications>Close</button>
+      </div>
+    </header>
+    {notes.length === 0 ? (
+      <p class="muted empty">No notifications yet.</p>
+    ) : (
+      <ul class="notify-list">
+        {notes.map((n) => (
+          <li class:list={['notify-item', n.read !== 1 && 'unread']}>
+            <div class="what">
+              <strong>{n.title}</strong>
+              {n.body && <p class="muted body">{n.body}</p>}
+              <p class="muted meta">
+                {n.created_at.replace('T', ' ').replace('Z', ' UTC')}
+                {n.href && <> · <a class="link" href={n.href}>Open</a></>}
+              </p>
+            </div>
+            <div class="actions">
+              {n.read !== 1 && (
+                <form method="post" action="/portal/notifications">
+                  <input type="hidden" name="intent" value="read" />
+                  <input type="hidden" name="id" value={n.id} />
+                  <input type="hidden" name="back" value={back} />
+                  <button class="link" type="submit">Mark read</button>
+                </form>
+              )}
+              <form method="post" action="/portal/notifications">
+                <input type="hidden" name="intent" value="clear" />
+                <input type="hidden" name="id" value={n.id} />
+                <input type="hidden" name="back" value={back} />
+                <button class="link muted" type="submit">Remove</button>
+              </form>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+  </aside>
+</div>
+
+<script>
+  function bindNotifications() {
+    const root = document.getElementById('portal-notifications');
+    if (!root) return;
+    const open = () => {
+      root.hidden = false;
+      root.classList.add('is-open');
+      document.body.style.overflow = 'hidden';
+    };
+    const close = () => {
+      root.hidden = true;
+      root.classList.remove('is-open');
+      document.body.style.overflow = '';
+    };
+    document.querySelectorAll<HTMLElement>('[data-open-notifications]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        open();
+      });
+    });
+    root.querySelectorAll<HTMLElement>('[data-close-notifications]').forEach((btn) => btn.addEventListener('click', close));
+    if (root.classList.contains('is-open')) open();
+  }
+  document.addEventListener('keydown', (e) => {
+    const root = document.getElementById('portal-notifications');
+    if (e.key === 'Escape' && root?.classList.contains('is-open')) {
+      root.hidden = true;
+      root.classList.remove('is-open');
+      document.body.style.overflow = '';
+    }
+  });
+  document.addEventListener('astro:page-load', bindNotifications);
+</script>
+
+<style is:global>
+  .notify-open {
+    display: inline-flex; align-items: center; gap: var(--s-2);
+    font: inherit; font-size: var(--fs-sm); color: inherit; cursor: pointer;
+    background: none; border: 0; padding: 0;
+  }
+  .notify-badge {
+    min-width: 1.25rem; padding: 0.05rem 0.4rem; border-radius: var(--r-pill);
+    background: var(--accent); color: #fff; font-size: var(--fs-xs); line-height: 1.4; text-align: center;
+  }
+  .notify-root { position: fixed; inset: 0; z-index: 80; }
+  .notify-root[hidden] { display: none !important; }
+  .notify-scrim {
+    position: absolute; inset: 0; border: 0; padding: 0; cursor: pointer;
+    background: color-mix(in srgb, var(--ink) 16%, transparent);
+  }
+  .notify-panel {
+    position: absolute;
+    top: calc(var(--header-h) + var(--s-3));
+    right: clamp(1.5rem, 6vw, 3.5rem);
+    width: min(22.5rem, calc(100vw - 3rem));
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: var(--r-md);
+    box-shadow: 0 16px 36px rgb(15 15 14 / 0.1);
+    max-height: min(68vh, 28rem); overflow: auto;
+  }
+  .notify-head {
+    position: sticky; top: 0; z-index: 1;
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-3);
+    padding: var(--s-4) var(--s-5);
+    background: color-mix(in srgb, var(--bg) 92%, var(--surface));
+    border-bottom: 1px solid var(--line);
+  }
+  .notify-title { display: grid; gap: 0.15rem; }
+  .unread-count { font-size: var(--fs-xs); }
+  .notify-tools, .notify-item .actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3) var(--s-4); }
+  .notify-panel button.link { font: inherit; font-size: var(--fs-sm); color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
+  .notify-panel .empty { margin: 0; padding: var(--s-5); font-size: var(--fs-sm); }
+  .notify-list { list-style: none; margin: 0; padding: 0; }
+  .notify-item { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-5); border-bottom: 1px solid var(--line); }
+  .notify-item:last-child { border-bottom: 0; }
+  .notify-item.unread { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+  .notify-item .what { display: grid; gap: 0.25rem; }
+  .notify-item .body, .notify-item .meta { margin: 0; font-size: var(--fs-sm); }
+  @media (max-width: 40rem) {
+    .notify-panel { top: calc(var(--header-h) + var(--s-2)); right: var(--s-3); left: var(--s-3); width: auto; }
+  }
+</style>

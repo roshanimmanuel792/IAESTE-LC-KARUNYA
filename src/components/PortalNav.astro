@@ -1,6 +1,5 @@
 ---
 import { canAccess, portfolios } from '../lib/auth';
-import { db, type NotificationRow } from '../lib/db';
 
 const member = Astro.locals.member!;
 const isMember = member.role === 'member';
@@ -18,7 +17,6 @@ const titles = {
 const desks = portfolios.filter((p) => canAccess(member.role, p));
 const showFaculty = canAccess(member.role, 'faculty');
 const path = Astro.url.pathname.replace(/\/$/, '');
-const back = `${Astro.url.pathname}${Astro.url.search}` || '/portal';
 const general = isMember
   ? ([
       ['/portal', 'Home'],
@@ -33,22 +31,6 @@ const general = isMember
       ['/portal/visa', 'Visa guidance'],
     ] as const);
 const cur = (href: string) => (path === href || (href !== '/portal' && path.startsWith(`${href}/`)) ? 'page' : undefined);
-
-let notes: NotificationRow[] = [];
-let unread = 0;
-if (isMember) {
-  try {
-    const { results } = await db()
-      .prepare(`SELECT * FROM notifications WHERE email = ? ORDER BY created_at DESC LIMIT 50`)
-      .bind(member.email)
-      .all<NotificationRow>();
-    notes = results ?? [];
-    unread = notes.filter((n) => n.read !== 1).length;
-  } catch (e) {
-    console.error(e);
-  }
-}
-const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
 ---
 
 <nav class="portal-nav" aria-label="Portal">
@@ -56,18 +38,6 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
     <span class="tag">Portal</span>
     <ul>
       {general.map(([href, label]) => <li><a class="link" href={href} aria-current={cur(href)}>{label}</a></li>)}
-      {isMember && (
-        <li>
-          <button
-            class="link notify-open"
-            type="button"
-            data-open-notifications
-            onclick="document.getElementById('portal-notifications')?.showModal()"
-          >
-            Notifications{unread > 0 ? ` (${unread})` : ''}
-          </button>
-        </li>
-      )}
     </ul>
   </div>
   {desks.length > 0 && (
@@ -92,89 +62,6 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
   </div>
 </nav>
 
-{isMember && (
-  <dialog class="notify-dialog" id="portal-notifications" data-auto-open={openNotify ? '1' : undefined}>
-    <div class="notify-panel">
-      <header class="notify-head">
-        <div class="notify-title">
-          <p class="label">Notifications</p>
-          {unread > 0 && <span class="muted unread-count">{unread} unread</span>}
-        </div>
-        <div class="notify-tools">
-          {unread > 0 && (
-            <form method="post" action="/portal/notifications">
-              <input type="hidden" name="intent" value="read-all" />
-              <input type="hidden" name="back" value={back} />
-              <button class="link" type="submit">Mark all read</button>
-            </form>
-          )}
-          <form method="dialog"><button class="link muted" type="submit" aria-label="Close notifications">Close</button></form>
-        </div>
-      </header>
-      {notes.length === 0 ? (
-        <p class="muted empty">No notifications yet.</p>
-      ) : (
-        <ul class="notify-list">
-          {notes.map((n) => (
-            <li class:list={['notify-item', n.read !== 1 && 'unread']}>
-              <div class="what">
-                <strong>{n.title}</strong>
-                {n.body && <p class="muted body">{n.body}</p>}
-                <p class="muted meta">
-                  {n.created_at.replace('T', ' ').replace('Z', ' UTC')}
-                  {n.href && <> · <a class="link" href={n.href}>Open</a></>}
-                </p>
-              </div>
-              <div class="actions">
-                {n.read !== 1 && (
-                  <form method="post" action="/portal/notifications">
-                    <input type="hidden" name="intent" value="read" />
-                    <input type="hidden" name="id" value={n.id} />
-                    <input type="hidden" name="back" value={back} />
-                    <button class="link" type="submit">Mark read</button>
-                  </form>
-                )}
-                <form method="post" action="/portal/notifications">
-                  <input type="hidden" name="intent" value="clear" />
-                  <input type="hidden" name="id" value={n.id} />
-                  <input type="hidden" name="back" value={back} />
-                  <button class="link muted" type="submit">Remove</button>
-                </form>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  </dialog>
-)}
-
-<script>
-  function bindNotifications() {
-    const dialog = document.getElementById('portal-notifications');
-    if (!(dialog instanceof HTMLDialogElement)) return;
-    if (!dialog.dataset.backdropBound) {
-      dialog.dataset.backdropBound = '1';
-      dialog.addEventListener('click', (e) => {
-        if (e.target === dialog) dialog.close();
-      });
-    }
-    document.querySelectorAll<HTMLElement>('[data-open-notifications]').forEach((btn) => {
-      if (btn.dataset.bound === '1') return;
-      btn.dataset.bound = '1';
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        dialog.showModal();
-      });
-    });
-    if (dialog.dataset.autoOpen === '1') {
-      dialog.showModal();
-      delete dialog.dataset.autoOpen;
-    }
-  }
-  document.addEventListener('astro:page-load', bindNotifications);
-</script>
-
 <style>
   .portal-nav { display: grid; gap: var(--s-3); font-size: var(--fs-sm); max-width: 60rem; }
   .group { display: grid; grid-template-columns: 5rem 1fr; align-items: baseline; gap: var(--s-3); }
@@ -186,88 +73,5 @@ const openNotify = isMember && Astro.url.searchParams.get('notify') === '1';
   }
   .who { overflow-wrap: anywhere; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  button.link, .notify-open {
-    background: none; border: 0; padding: 0;
-    background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
-    transition: background-size var(--dur-base) var(--ease-out);
-    padding-bottom: 2px;
-  }
-  button.link:hover, .notify-open:hover { background-size: 100% 1px; }
   @media (max-width: 40rem) { .group { grid-template-columns: 1fr; gap: var(--s-1); } }
-
-</style>
-
-<style is:global>
-  /* Global: modal <dialog> UA rules (left/right + margin:auto) ignore scoped Astro CSS. */
-  dialog.notify-dialog {
-    position: fixed !important;
-    top: calc(var(--header-h) + var(--s-3)) !important;
-    right: clamp(1.5rem, 6vw, 3.5rem) !important;
-    left: auto !important;
-    bottom: auto !important;
-    margin: 0 !important;
-    transform: none !important;
-    border: 0;
-    padding: 0;
-    width: min(22.5rem, calc(100vw - 3rem));
-    max-width: calc(100vw - 3rem);
-    background: transparent;
-    color: inherit;
-  }
-  dialog.notify-dialog::backdrop {
-    background: color-mix(in srgb, var(--ink) 16%, transparent);
-  }
-  dialog.notify-dialog .notify-panel {
-    display: grid;
-    gap: 0;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    box-shadow: 0 16px 36px rgb(15 15 14 / 0.1);
-    max-height: min(68vh, 28rem);
-    overflow: auto;
-  }
-  dialog.notify-dialog .notify-head {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--s-3);
-    padding: var(--s-4) var(--s-5);
-    background: color-mix(in srgb, var(--bg) 92%, var(--surface));
-    border-bottom: 1px solid var(--line);
-  }
-  dialog.notify-dialog .notify-title { display: grid; gap: 0.15rem; }
-  dialog.notify-dialog .unread-count { font-size: var(--fs-xs); }
-  dialog.notify-dialog .notify-tools {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3) var(--s-4);
-  }
-  dialog.notify-dialog .empty { margin: 0; padding: var(--s-5); font-size: var(--fs-sm); }
-  dialog.notify-dialog .notify-list { list-style: none; margin: 0; padding: 0; }
-  dialog.notify-dialog .notify-item {
-    display: grid;
-    gap: var(--s-2);
-    padding: var(--s-4) var(--s-5);
-    border-bottom: 1px solid var(--line);
-  }
-  dialog.notify-dialog .notify-item:last-child { border-bottom: 0; }
-  dialog.notify-dialog .notify-item.unread { background: color-mix(in srgb, var(--surface) 55%, transparent); }
-  dialog.notify-dialog .notify-item .what { display: grid; gap: 0.25rem; }
-  dialog.notify-dialog .notify-item .body,
-  dialog.notify-dialog .notify-item .meta { margin: 0; font-size: var(--fs-sm); }
-  dialog.notify-dialog .notify-item .actions {
-    display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4);
-  }
-  @media (max-width: 40rem) {
-    dialog.notify-dialog {
-      top: calc(var(--header-h) + var(--s-2)) !important;
-      right: var(--s-3) !important;
-      left: var(--s-3) !important;
-      width: auto;
-      max-width: none;
-    }
-  }
 </style>

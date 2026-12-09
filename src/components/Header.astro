@@ -1,6 +1,7 @@
 ---
 import { nav, cta, site } from '../data/site';
 import { isCoordinatorRole } from '../lib/auth';
+import NotificationTray from './NotificationTray.astro';
 
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 const current = (href: string) => (path === href || path.startsWith(href + '/') ? 'page' : undefined);
@@ -21,6 +22,8 @@ const menuLinks = hideGetInvolved ? nav : [...nav, cta];
         {nav.map((l) => <li><a class="link" href={l.href} aria-current={current(l.href)}>{l.label}</a></li>)}
       </ul>
     </nav>
+
+    {member?.role === 'member' && <NotificationTray />}
 
     {!hideGetInvolved && (
       <a class="btn cta" href={cta.href} aria-current={current(cta.href)} data-magnetic data-get-involved>
