@@ -134,6 +134,11 @@ const sortedCoordinators = [...coordinators].sort((a, b) =>
     ? a.name.localeCompare(b.name) || a.role.localeCompare(b.role)
     : a.role.localeCompare(b.role) || a.name.localeCompare(b.name),
 );
+const sortedPrefs = [...prefs].sort((a, b) =>
+  sortBy === 'name'
+    ? a.name.localeCompare(b.name)
+    : (a.assigned_portfolio || 'zzz').localeCompare(b.assigned_portfolio || 'zzz') || a.name.localeCompare(b.name),
+);
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 ---
 
@@ -183,7 +188,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
                   {preferenceStatusLabel(parsePreferenceStatus(p.status) ?? 'submitted')}
                   {p.assigned_portfolio ? <><br /><span class="muted">{p.assigned_portfolio}</span></> : null}
                 </td>
-                <td>
+                <td class="pref-acts">
                   <form method="post" class="assign">
                     <input type="hidden" name="intent" value="pref-assign" />
                     <input type="hidden" name="id" value={p.id} />
@@ -257,9 +262,10 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
-  .assign { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin-bottom: 0.35rem; }
+  .pref-acts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
+  .assign { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
   .assign select { font: inherit; }
-  .inline { display: inline; }
+  .inline { display: inline; margin: 0; }
   .panel { border: 1px solid var(--line); padding: var(--s-4); }
   .panel summary { cursor: pointer; margin-bottom: var(--s-3); }
   .sort-links { font-size: var(--fs-sm); margin: calc(var(--s-2) * -1) 0 var(--s-3); }

@@ -206,6 +206,24 @@ a:hover .arrow, button:hover .arrow, a:focus-visible .arrow { transform: transla
 }
 .link:hover, .link:focus-visible, .link[aria-current='page'] { background-size: 100% 1px; }
 
+/* Adjacent Edit / Delete (link + form) collapse to one word if the markup space is stripped. */
+.cell-acts,
+td.actions {
+  white-space: nowrap;
+}
+.cell-acts form,
+td.actions form {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  vertical-align: baseline;
+}
+.cell-acts > * + *,
+td.actions > * + * {
+  margin-inline-start: 0.85rem;
+}
+
 /* ─── Forms ──────────────────────────────────────────── */
 .form { display: grid; gap: var(--s-5); }
 .form .row { display: grid; gap: var(--s-5); }
