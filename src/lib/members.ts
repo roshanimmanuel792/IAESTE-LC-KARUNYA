@@ -600,27 +600,44 @@ export const karunyaDivisions = [
   'Water Institute',
 ] as const;
 
-export const offerSources = ['exchange', 'global', 'reserved'] as const;
+export const offerSources = ['exchange', 'global', 'global_fcfs'] as const;
 export type OfferSource = (typeof offerSources)[number];
-export const internshipModes = ['regular', 'fcfs', 'cobe', 'remote'] as const;
+export const internshipModes = ['onsite', 'hybrid', 'remote'] as const;
 export type InternshipMode = (typeof internshipModes)[number];
 
 const sourceLabels: Record<OfferSource, string> = {
   exchange: 'Exchange Offer',
   global: 'Global Offer',
-  reserved: 'Reserved Offer',
+  global_fcfs: 'Global FCFS',
 };
 const modeLabels: Record<InternshipMode, string> = {
-  regular: 'Regular',
-  fcfs: 'FCFS',
-  cobe: 'COBE',
+  onsite: 'On-Site',
+  hybrid: 'Hybrid',
   remote: 'Remote',
 };
 
-export const parseOfferSource = (raw: string | null | undefined): OfferSource | null =>
-  offerSources.includes(raw as OfferSource) ? (raw as OfferSource) : null;
-export const parseInternshipMode = (raw: string | null | undefined): InternshipMode | null =>
-  internshipModes.includes(raw as InternshipMode) ? (raw as InternshipMode) : null;
+/** Accept current keys plus a few legacy DB values from older releases. */
+export const parseOfferSource = (raw: string | null | undefined): OfferSource | null => {
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (offerSources.includes(s as OfferSource)) return s as OfferSource;
+  if (s === 'reserved') return 'global';
+  if (s === 'globalfcfs' || s === 'fcfs_global') return 'global_fcfs';
+  return null;
+};
+export const parseInternshipMode = (raw: string | null | undefined): InternshipMode | null => {
+  const s = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '');
+  if (s === 'hybrid') return 'hybrid';
+  if (s === 'remote') return 'remote';
+  // Legacy regular/fcfs/cobe modes all meant an in-person placement.
+  if (s === 'onsite' || s === 'regular' || s === 'fcfs' || s === 'cobe') return 'onsite';
+  return null;
+};
 export const sourceLabel = (s: OfferSource) => sourceLabels[s];
 export const modeLabel = (m: InternshipMode) => modeLabels[m];
 

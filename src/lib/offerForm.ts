@@ -7,6 +7,8 @@ export type ParsedOfferForm = {
   company: string;
   field: string;
   workkind: string;
+  source: string;
+  mode: string;
   min_weeks: string;
   max_weeks: string;
   description: string;
@@ -182,6 +184,16 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
   const para = flat.match(/We are looking for[\s\S]{20,900}?(?=\s+ADDITIONAL INFORMATION|\s+Informational talk|\s+Deadline for Nomination|$)/i);
   if (para) description = clean(para[0]).slice(0, 2000);
 
+  let source = '';
+  if (/\bexchange\b/i.test(flat)) source = 'exchange';
+  else if (/global\s*fcfs|\bfcfs\b/i.test(flat)) source = 'global_fcfs';
+  else if (/\bglobal\b/i.test(flat)) source = 'global';
+
+  let mode = '';
+  if (/\bhybrid\b/i.test(flat)) mode = 'hybrid';
+  else if (/\bremote\b/i.test(flat)) mode = 'remote';
+  else if (/\bon[\s-]?site\b/i.test(flat)) mode = 'onsite';
+
   const deadlineRaw = after(flat, /Deadline for Nomination\s*[-–:]?\s*/i, /On Behalf|Receiving Country|IAESTE Austria|IAESTE [A-Z]|$/i);
   const deadline = parseOfferDeadline(deadlineRaw || flat);
 
@@ -193,6 +205,8 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
     company: clean(company).slice(0, 100),
     field: clean(field).slice(0, 100),
     workkind: clean(workkind).slice(0, 120),
+    source,
+    mode,
     min_weeks,
     max_weeks,
     description,
@@ -260,6 +274,9 @@ export function verifyOfferParse(raw: ParsedOfferForm): VerifiedOfferForm {
   keep('max_weeks', weeksOk, String(max));
 
   keep('deadline', /^\d{4}-\d{2}-\d{2}$/.test(raw.deadline) && !Number.isNaN(Date.parse(raw.deadline)), raw.deadline);
+
+  keep('source', raw.source === 'exchange' || raw.source === 'global' || raw.source === 'global_fcfs', raw.source);
+  keep('mode', raw.mode === 'onsite' || raw.mode === 'hybrid' || raw.mode === 'remote', raw.mode);
 
   const description = clean(raw.description);
   keep(

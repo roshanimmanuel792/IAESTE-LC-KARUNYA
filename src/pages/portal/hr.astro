@@ -128,6 +128,12 @@ const byRole = coordinators.reduce<Record<string, number>>((acc, m) => {
   acc[m.role] = (acc[m.role] ?? 0) + 1;
   return acc;
 }, {});
+const sortBy = Astro.url.searchParams.get('sort') === 'name' ? 'name' : 'portfolio';
+const sortedCoordinators = [...coordinators].sort((a, b) =>
+  sortBy === 'name'
+    ? a.name.localeCompare(b.name) || a.role.localeCompare(b.role)
+    : a.role.localeCompare(b.role) || a.name.localeCompare(b.name),
+);
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 ---
 
@@ -165,7 +171,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         <table>
           <thead><tr><th>Member</th><th>Preferences</th><th>Status</th><th>Assign</th></tr></thead>
           <tbody>
-            {prefs.map((p) => (
+            {sortedPrefs.map((p) => (
               <tr>
                 <td>
                   <a class="link" href={`/portal/hr/member?email=${encodeURIComponent(p.email)}`}><strong>{p.name}</strong></a>
@@ -215,6 +221,12 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     </ul>
 
     <p class="label">Coordinators / heads ({coordinators.length})</p>
+    <p class="sort-links muted">
+      Sort by
+      <a class="link" href="/portal/hr?sort=portfolio" aria-current={sortBy === 'portfolio' ? 'page' : undefined}>portfolio</a>
+      ·
+      <a class="link" href="/portal/hr?sort=name" aria-current={sortBy === 'name' ? 'page' : undefined}>name</a>
+    </p>
     {coordinators.length === 0 && !failed ? (
       <p class="muted">No coordinator roles on the roster yet.</p>
     ) : (
@@ -222,13 +234,13 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Register</th><th>Division</th><th>Portfolio / desk</th></tr></thead>
           <tbody>
-            {coordinators.map((m) => (
+            {sortedCoordinators.map((m) => (
               <tr>
                 <td><a class="link" href={`/portal/hr/member?email=${encodeURIComponent(m.email)}`}>{m.name}</a></td>
                 <td class="muted">{m.email}</td>
                 <td>{m.register_number || '-'}</td>
                 <td>{m.division || '-'}</td>
-                <td>{m.role}</td>
+                <td>{m.role === 'hr' ? 'IR-HR' : m.role === 'cma' ? 'Corporate & CMA' : m.role}</td>
               </tr>
             ))}
           </tbody>
@@ -250,4 +262,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   .inline { display: inline; }
   .panel { border: 1px solid var(--line); padding: var(--s-4); }
   .panel summary { cursor: pointer; margin-bottom: var(--s-3); }
+  .sort-links { font-size: var(--fs-sm); margin: calc(var(--s-2) * -1) 0 var(--s-3); }
+  .sort-links a[aria-current='page'] { font-weight: 600; text-decoration: underline; }
 </style>

@@ -4,7 +4,7 @@ import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
 import OfferFields from '../../components/OfferFields.astro';
-import { domain, roles, type Member, type Role } from '../../lib/auth';
+import { domain, type Member, type Role } from '../../lib/auth';
 import { db, files, fmtBytes, fmtDate, fmtDeadline, isAccepting, isUnique, storageCap, storageUsed, todayIST, weeks, writeAudit, writeNotification, type Application, type MembershipDrive, type MembershipEoi, type Offer } from '../../lib/db';
 import {
   applicationStatuses,
@@ -36,11 +36,10 @@ import {
   validEmail,
   type ApplicationStatus,
 } from '../../lib/members';
-import { canManageMemberRoles, divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
+import { divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
 const isSuper = me.role === 'super';
-const canRoles = canManageMemberRoles(me.role);
 const memberErrors: string[] = [];
 let memberNotice = '';
 const driveErrors: string[] = [];
@@ -105,38 +104,7 @@ if (Astro.request.method === 'POST') {
   }
 
   if (form.get('intent') === 'member-role' || form.get('intent') === 'member-remove') {
-    const email = get('email', 200).toLowerCase(), role = get('role', 40) as Role;
-    const division = get('division', 80);
-    const removing = form.get('intent') === 'member-remove';
-    if (!canRoles) memberErrors.push('Only ITDA, President, or Super can change roles or remove members.');
-    else if (email === me.email) memberErrors.push("You can't change or remove your own account. Ask another admin.");
-    else if (!removing && !roles.includes(role)) memberErrors.push('Choose a valid role.');
-    else if (!removing && division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number])) memberErrors.push('Choose a valid division.');
-    else if (!isSuper && (await touchesSuper(email, removing ? undefined : role))) memberErrors.push('Only a super account can change or remove super members.');
-    else {
-      await (removing
-        ? db().prepare('DELETE FROM members WHERE email = ?').bind(email)
-        : db().prepare('UPDATE members SET role = ?, division = ? WHERE email = ?').bind(role, division, email)
-      ).run();
-      const ip = Astro.request.headers.get('cf-connecting-ip') ?? '';
-      await writeAudit({
-        actorEmail: me.email,
-        actorName: me.name,
-        action: removing ? 'member_removed' : 'member_role',
-        entity: email,
-        detail: removing ? '' : role,
-        ip,
-      });
-      if (!removing) {
-        await writeNotification({
-          email,
-          title: 'Your portal role was updated',
-          body: `Your role is now “${role}”.`,
-          href: '/portal/next-steps',
-        });
-      }
-      return Astro.redirect(`/portal/admin?msg=${removing ? 'member-removed' : 'member-updated'}#members`);
-    }
+    memberErrors.push('Role changes are not available on the Admin desk. Open /portal/roles (ITDA, President, or Super).');
   }
 
   if (form.get('intent') === 'member-import') {
@@ -160,11 +128,10 @@ if (Astro.request.method === 'POST') {
            register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END
            ${setRole ? ', role = excluded.role' : ''}
            ${setDiv ? ', division = excluded.division' : ''}`;
+      // Admin import never changes roles — only name/reg/division. Roles: /portal/roles.
       const batches = [
-        { rows: allowed.filter((r) => r.role && r.division !== null), setRole: canRoles, setDiv: true },
-        { rows: allowed.filter((r) => r.role && r.division === null), setRole: canRoles, setDiv: false },
-        { rows: allowed.filter((r) => !r.role && r.division !== null), setRole: false, setDiv: true },
-        { rows: allowed.filter((r) => !r.role && r.division === null), setRole: false, setDiv: false },
+        { rows: allowed.filter((r) => r.division !== null), setRole: false, setDiv: true },
+        { rows: allowed.filter((r) => r.division === null), setRole: false, setDiv: false },
       ].filter((g) => g.rows.length);
       await db().batch(batches.map((g) => db().prepare(upsert(g.setRole, g.setDiv)).bind(payload(g.rows))));
       memberNotice = `Imported ${allowed.length} member${allowed.length === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} (your own account or super members).` : ''}`;
@@ -554,7 +521,7 @@ const zipJob = (o: Offer, list: Application[]) =>
               </summary>
               <div class="body stack">
                 <p class="muted">{weeks(o)} · Deadline {fmtDeadline(o)} (applications accepted until {graceHours} hours after)</p>
-                <p class="muted">{offerLifecycleLabel(parseOfferLifecycle(o.lifecycle) ?? (o.is_open ? 'released' : 'closed'))} · {sourceLabel(parseOfferSource(o.source) ?? 'global')} · {modeLabel(parseInternshipMode(o.mode) ?? 'regular')} · {parseDivisions(o.divisions).length ? `Tags: ${parseDivisions(o.divisions).join(', ')}` : 'No division tags'}</p>
+                <p class="muted">{offerLifecycleLabel(parseOfferLifecycle(o.lifecycle) ?? (o.is_open ? 'released' : 'closed'))} · {sourceLabel(parseOfferSource(o.source) ?? 'global')} · {modeLabel(parseInternshipMode(o.mode) ?? 'onsite')} · {parseDivisions(o.divisions).length ? `Tags: ${parseDivisions(o.divisions).join(', ')}` : 'No division tags'}</p>
                 <details class="edit" open={editId === o.id}>
                   <summary class="link">Edit offer details</summary>
                   <form class="form" method="post" enctype="multipart/form-data">
@@ -785,7 +752,7 @@ const zipJob = (o: Offer, list: Application[]) =>
 
   <section class="container stack section-tight" id="members" aria-labelledby="members-title">
     <p class="label" id="members-title">Members ({members.length})</p>
-    <p class="muted note">Only people on this list can open portal workspaces. Non-members with an open drive can still submit an EoI at /portal/join. Roles: member, admin, outgoing, IR-HR (hr), Corporate & CMA (cma), incoming, faculty, president, pr, finance, itda, super. Role changes: ITDA, President, or Super only.</p>
+    <p class="muted note">Roster for sign-in. Add members and set divisions here. Role changes live on <a class="link" href="/portal/roles">Member roles</a> (ITDA, President, or Super only).</p>
     {memberNotice && <p class="notice notice--ok" role="status">{memberNotice}</p>}
     {memberErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{memberErrors.map((e) => <li>{e}</li>)}</ul></div>}
 
@@ -793,7 +760,7 @@ const zipJob = (o: Offer, list: Application[]) =>
       <form class="form panel" method="post" enctype="multipart/form-data">
         <input type="hidden" name="intent" value="member-import" />
         <p class="h2">Import a spreadsheet</p>
-        <p class="muted note">In Excel: File → Save As → CSV. In Google Sheets: File → Download → CSV. The first row needs <strong>Name</strong> and <strong>Email</strong>; <strong>Register number</strong>, <strong>Role</strong>, and <strong>Division</strong> are optional. Existing members are updated, nobody is removed, and a blank Role keeps their current role.</p>
+        <p class="muted note">In Excel: File → Save As → CSV. In Google Sheets: File → Download → CSV. The first row needs <strong>Name</strong> and <strong>Email</strong>; <strong>Register number</strong> and <strong>Division</strong> are optional. Role columns are ignored here — use Member roles for desks.</p>
         <label class="field"><span>CSV file</span><input name="csv" type="file" accept=".csv,text/csv" required /></label>
         <div class="send"><button class="btn" type="submit">Import members</button></div>
       </form>
@@ -813,7 +780,7 @@ const zipJob = (o: Offer, list: Application[]) =>
         </label>
         <div class="send">
           <button class="btn" type="submit">Add member</button>
-          <p class="muted note">Added as a member.{canRoles ? ' Change role below for portfolio heads.' : ' Ask ITDA, President, or Super to assign a desk role.'}</p>
+          <p class="muted note">Added as a member. Desk roles are assigned on Member roles (ITDA / President / Super) or via IR-HR preferences.</p>
         </div>
       </form>
     </div>
@@ -821,46 +788,17 @@ const zipJob = (o: Offer, list: Application[]) =>
     {members.length > 0 && (
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Register no.</th><th>Role / division</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Register no.</th><th>Role</th><th>Division</th></tr></thead>
           <tbody>
-            {members.map((m) => {
-              const locked = m.email === me.email || (!isSuper && m.role === 'super');
-              const canEdit = canRoles && !locked;
-              return (
-                <tr>
-                  <td>{m.name}</td>
-                  <td>{m.email}</td>
-                  <td>{m.register_number || <span class="muted">-</span>}</td>
-                  <td>
-                    {canEdit ? (
-                      <form method="post" class="inline member-edit">
-                        <input type="hidden" name="intent" value="member-role" />
-                        <input type="hidden" name="email" value={m.email} />
-                        <select name="role" aria-label={`Role for ${m.name}`}>
-                          {roles.filter((r) => isSuper || r !== 'super').map((r) => <option selected={r === m.role}>{r}</option>)}
-                        </select>
-                        <select name="division" aria-label={`Division for ${m.name}`}>
-                          <option value="">No division</option>
-                          {karunyaDivisions.map((d) => <option value={d} selected={d === m.division}>{d}</option>)}
-                        </select>
-                        <button class="pick" type="submit">Save</button>
-                      </form>
-                    ) : (
-                      <span class="muted">{m.role}{m.email === me.email ? ' (you)' : ''} · {m.division || 'no division'}</span>
-                    )}
-                  </td>
-                  <td class="cell-acts">
-                    {canEdit && (
-                      <form method="post" onsubmit="return confirm('Remove this member? They will no longer be able to sign in.')">
-                        <input type="hidden" name="intent" value="member-remove" />
-                        <input type="hidden" name="email" value={m.email} />
-                        <button class="pick remove" type="submit">Remove</button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {members.map((m) => (
+              <tr>
+                <td>{m.name}</td>
+                <td>{m.email}</td>
+                <td>{m.register_number || <span class="muted">-</span>}</td>
+                <td class="muted">{m.role}{m.email === me.email ? ' (you)' : ''}</td>
+                <td class="muted">{m.division || '—'}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

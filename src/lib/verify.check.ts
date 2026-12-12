@@ -336,11 +336,17 @@ assert.equal(canAccess('hr', 'outgoing'), false);
 // Richer offers: source, mode, divisions, lifecycle + deadline (no release window).
 assert.ok(karunyaDivisions.includes('Computer Science and Engineering'));
 assert.equal(parseOfferSource('global'), 'global');
+assert.equal(parseOfferSource('global fcfs'), 'global_fcfs');
 assert.equal(parseOfferSource('nope'), null);
-assert.equal(parseInternshipMode('fcfs'), 'fcfs');
-assert.equal(parseInternshipMode('COBE'), null); // stored lowercase keys only
+assert.equal(parseInternshipMode('onsite'), 'onsite');
+assert.equal(parseInternshipMode('On-Site'), 'onsite');
+assert.equal(parseInternshipMode('hybrid'), 'hybrid');
+assert.equal(parseInternshipMode('fcfs'), 'onsite'); // legacy mode → onsite
+assert.equal(parseInternshipMode('COBE'), 'onsite');
 assert.equal(sourceLabel('exchange'), 'Exchange Offer');
-assert.equal(modeLabel('cobe'), 'COBE');
+assert.equal(sourceLabel('global_fcfs'), 'Global FCFS');
+assert.equal(modeLabel('onsite'), 'On-Site');
+assert.equal(modeLabel('remote'), 'Remote');
 assert.deepEqual(parseDivisions(['Computer Science and Engineering', 'nope', 'Computer Science and Engineering']), [
   'Computer Science and Engineering',
 ]);
@@ -403,7 +409,9 @@ assert.equal(isDriveOpenNow({ published: 0, opens_at: '', closes_at: '' }), fals
 assert.equal(checkEoi({ name: 'Asha', registerNumber: 'urk1', division: 'Agriculture', note: '' }).errors.length, 0);
 assert.ok(checkEoi({ name: '', registerNumber: '', division: 'Nope', note: '' }).errors.length >= 2);
 assert.equal(offerSources.length, 3);
-assert.equal(internshipModes.length, 4);
+assert.equal(internshipModes.length, 3);
+assert.deepEqual([...offerSources], ['exchange', 'global', 'global_fcfs']);
+assert.deepEqual([...internshipModes], ['onsite', 'hybrid', 'remote']);
 
 // Spreadsheet import (Excel CSV with BOM, quotes, semicolons tolerated).
 const sheet = readMembers('\uFEFFName,Email,Register Number,Role\r\n"Mary, Asha",ASHA@karunya.edu.in,urk21cs1,admin\r\nRahul,rahul@gmail.com,,\r\nNo Role,nr@karunya.edu.in,,\r\nBad,b@karunya.edu.in,,king\r\n');

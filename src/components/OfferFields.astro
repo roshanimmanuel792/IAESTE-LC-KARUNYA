@@ -39,14 +39,14 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
 <div class="row">
   <label class="field">
     <span>Offer source</span>
-    <select name="source" required>
+    <select name="source" required data-offer-field="source">
       {offerSources.map((s) => <option value={s} selected={val('source') === s || (!val('source') && s === 'global')}>{sourceLabel(s)}</option>)}
     </select>
   </label>
   <label class="field">
     <span>Internship mode</span>
-    <select name="mode" required>
-      {internshipModes.map((m) => <option value={m} selected={val('mode') === m || (!val('mode') && m === 'regular')}>{modeLabel(m)}</option>)}
+    <select name="mode" required data-offer-field="mode">
+      {internshipModes.map((m) => <option value={m} selected={val('mode') === m || (!val('mode') && m === 'onsite')}>{modeLabel(m)}</option>)}
     </select>
   </label>
 </div>
@@ -127,6 +127,8 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
     set('company', v.company);
     set('field', v.field);
     set('workkind', v.workkind);
+    set('source', v.source);
+    set('mode', v.mode);
     set('min_weeks', v.min_weeks);
     set('max_weeks', v.max_weeks);
     set('description', v.description);
