@@ -6,6 +6,7 @@ import { divisionsForOffer, verifyOfferParse, type ParsedOfferForm } from '../..
 
 type ClairicAnswer = { value?: string | number | null; confidence?: number; p_null?: number };
 type ClairicResult = { answers?: Record<string, ClairicAnswer>; usage?: Record<string, number> };
+type LlamaResult = { response?: string };
 
 const answerText = (answers: Record<string, ClairicAnswer> | undefined, key: string) => {
   const v = answers?.[key]?.value;
@@ -22,7 +23,44 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
-/** Admin/super only: free Workers AI (Clairic Flash) reads the IAESTE offer PDF. */
+/** Free Llama pass: rewrite job notes into a short student-facing summary (not a copy). */
+async function summarizeForStudents(
+  ai: Ai,
+  input: { country: string; company: string; field: string; workkind: string; jobText: string },
+): Promise<string> {
+  const notes = input.jobText.trim().slice(0, 1600);
+  if (!notes && !input.company && !input.field) return '';
+
+  const out = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
+    messages: [
+      {
+        role: 'system',
+        content:
+          'You write short internship blurbs for university students on an IAESTE portal. Output ONLY 2–3 plain sentences. Paraphrase — never paste the source. No title, bullets, quotes, or marketing hype. Mention what the trainee will do and the setting when known.',
+      },
+      {
+        role: 'user',
+        content: [
+          `Country: ${input.country || 'unknown'}`,
+          `Company: ${input.company || 'unknown'}`,
+          `Field: ${input.field || 'unknown'}`,
+          `Work environment: ${input.workkind || 'unknown'}`,
+          'Source notes from the offer form (paraphrase, do not copy):',
+          notes || '(no job paragraph — invent only from company/field/country; if too little info, say the internship is with that employer in that field.)',
+        ].join('\n'),
+      },
+    ],
+    max_tokens: 140,
+  })) as LlamaResult;
+
+  return String(out.response ?? '')
+    .replace(/^["'\s]+|["'\s]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 2000);
+}
+
+/** Admin/super only: Clairic extracts fields; Llama writes the short description. Free Neurons/day. */
 export const POST: APIRoute = async ({ request, locals }) => {
   const me = locals.member;
   if (!me || !canAccess(me.role, 'admin')) return new Response('Forbidden', { status: 403 });
@@ -61,7 +99,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   let result: ClairicResult;
   try {
-    // Free Neurons/day — Flash uses fewer. Falls back to full Clairic if Flash errors.
     const run = (model: '@cf/cloudflare/clairic-flash' | '@cf/cloudflare/clairic') =>
       ai.run(model, {
         model: model.endsWith('flash') ? 'clairic-flash' : 'clairic',
@@ -97,10 +134,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
             type: 'text',
             instructions: 'One of: onsite, hybrid, remote (from ON-SITE / Hybrid / Remote).',
           },
-          description: {
+          job_text: {
             type: 'text',
             instructions:
-              'Write a clear 2–3 sentence short description for students from the job text on the form. Neutral tone, no OCR junk.',
+              'Copy the main job / duties paragraph only (often starts with “We are looking for…”). Not form labels or stipend tables.',
           },
         },
       } as never) as Promise<ClairicResult>;
@@ -121,6 +158,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const answers = result.answers ?? {};
   const min = answerText(answers, 'min_weeks');
   const max = answerText(answers, 'max_weeks');
+  const jobText = answerText(answers, 'job_text');
   const raw: ParsedOfferForm = {
     offer_number: answerText(answers, 'offer_number') || (filename.match(/([A-Za-z]{2}-\d{4}-[A-Za-z0-9]+)/)?.[1] ?? ''),
     country: answerText(answers, 'country'),
@@ -131,24 +169,36 @@ export const POST: APIRoute = async ({ request, locals }) => {
     mode: answerText(answers, 'mode').toLowerCase().replace(/[\s-]+/g, ''),
     min_weeks: min,
     max_weeks: max || min,
-    description: answerText(answers, 'description').slice(0, 2000),
+    description: '',
     deadline: answerText(answers, 'deadline'),
     divisions: [],
   };
   if (raw.mode === 'onsite' || raw.mode === 'on_site') raw.mode = 'onsite';
   if (raw.source === 'globalfcfs') raw.source = 'global_fcfs';
 
+  let summary = '';
+  try {
+    summary = await summarizeForStudents(ai, {
+      country: raw.country,
+      company: raw.company,
+      field: raw.field,
+      workkind: raw.workkind,
+      jobText,
+    });
+  } catch (e) {
+    console.error('offer-ai summarize', e);
+  }
+  raw.description = summary;
+
   const verified = verifyOfferParse(raw);
-  // AI description often won't start with "We are looking for" — keep it if clean enough.
-  const desc = raw.description;
   if (
-    desc &&
-    desc.length >= 40 &&
-    desc.length <= 2000 &&
-    !/\b(field of study|completed years|language required|name of company)\b/i.test(desc) &&
+    summary &&
+    summary.length >= 40 &&
+    summary.length <= 2000 &&
+    !/\b(field of study|completed years|language required|name of company)\b/i.test(summary) &&
     !verified.values.description
   ) {
-    verified.values.description = desc;
+    verified.values.description = summary;
     verified.filled.push('description');
     verified.skipped = verified.skipped.filter((k) => k !== 'description');
   }
