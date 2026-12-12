@@ -12,6 +12,10 @@ export type Offer = {
   deadline: string; // YYYY-MM-DD, India time
   deadline_time: string; // HH:MM, India time
   description: string;
+  stipend: string;
+  cost_of_living: string;
+  accommodation: string;
+  working_hours: string;
   pdf_key: string | null;
   is_open: number; // SQLite boolean: 1 or 0 (kept in sync with lifecycle released)
   lifecycle: string; // draft | scheduled | released | closed

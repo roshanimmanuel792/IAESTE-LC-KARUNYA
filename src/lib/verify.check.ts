@@ -475,7 +475,7 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
     canManageMemberRoles,
   } = await import('./offerForm.ts');
   const sample =
-    'INTERNSHIP OFFER AT-2025-1002BO IAESTE Vienna, Austria Name of Company Tree Bee General Discipline Forestry Field of Study Completed Years of Study Working Environment: Field work Working Hours / Week: 39.0 We are looking for a highly motivated groundsman joining our team in aboricultural work. Our job is outdoors in nature. ADDITIONAL INFORMATION Deadline for Nomination - IO-Apr-2025 On Behalf of Receiving Country - IAESTE Austria 6-12 weeks';
+    'INTERNSHIP OFFER AT-2025-1002BO IAESTE Vienna, Austria Name of Company Tree Bee General Discipline Forestry Field of Study Completed Years of Study Working Environment: Field work Working Hours / Week: 39.0 Payment: 850 EUR / month Estimated Cost of Living: 700 EUR / month Accommodation: Not provided We are looking for a highly motivated groundsman joining our team in aboricultural work. Our job is outdoors in nature. ADDITIONAL INFORMATION Deadline for Nomination - IO-Apr-2025 On Behalf of Receiving Country - IAESTE Austria 6-12 weeks';
   const verified = trustedOfferFromText(sample, { filename: 'AT-2025-1002BO.pdf' });
   assert.equal(verified.values.offer_number, 'AT-2025-1002BO');
   assert.equal(verified.values.country, 'Austria');
@@ -485,6 +485,10 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(verified.values.min_weeks, '6');
   assert.equal(verified.values.max_weeks, '12');
   assert.equal(verified.values.deadline, '2025-04-10');
+  assert.equal(verified.values.stipend, '850 EUR / month');
+  assert.equal(verified.values.cost_of_living, '700 EUR / month');
+  assert.equal(verified.values.accommodation, 'Not provided');
+  assert.equal(verified.values.working_hours, '39.0');
   assert.equal(parseOfferDeadline('IO-Apr-2025'), '2025-04-10');
   assert.ok(verified.divisions.includes('Agriculture'));
   assert.ok(!verified.divisions.includes('Mechanical Engineering'));
@@ -505,10 +509,15 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
     max_weeks: '12',
     description:
       'Tree Bee in Austria offers an outdoor forestry internship focused on arboricultural grounds work with a field team.',
+    stipend: '850 EUR / month',
+    cost_of_living: '700 EUR / month',
+    accommodation: 'Not provided',
+    working_hours: '39.0',
     deadline: '2025-04-10',
     divisions: [],
   });
   assert.ok(paraphrased.values.description && paraphrased.values.description.length >= 40);
+  assert.equal(paraphrased.values.stipend, '850 EUR / month');
   assert.equal(normalizeOfferNumber('AT-2025-1002B0'), 'AT-2025-1002BO');
   const noisy = trustedOfferFromText(
     'Business or Product 450 EUR Estimated Cost of Living we gre looking for a highly otisdied grondsmarn',

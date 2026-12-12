@@ -240,6 +240,10 @@ if (Astro.request.method === 'POST') {
       values[k] = get(k, 100);
     values.description = get('description', 2000);
     values.workkind = get('workkind', 120);
+    values.stipend = get('stipend', 120);
+    values.cost_of_living = get('cost_of_living', 120);
+    values.accommodation = get('accommodation', 200);
+    values.working_hours = get('working_hours', 80);
     values.offer_number = values.offer_number.toUpperCase();
     values.divisions = mergeDivisions(
       encodeDivisions(form.getAll('divisions').map(String)),
@@ -291,8 +295,8 @@ if (Astro.request.method === 'POST') {
       if (pdf && bytes) await files().put(key!, bytes, { metadata: { type: 'application/pdf' } });
       try {
         await db().prepare(
-          'UPDATE offers SET offer_number = ?, country = ?, field = ?, company = ?, min_weeks = ?, max_weeks = ?, deadline = ?, deadline_time = ?, description = ?, pdf_key = ?, bytes = ?, source = ?, mode = ?, divisions = ?, release_opens_at = ?, release_closes_at = ?, lifecycle = ?, is_open = ? WHERE id = ?',
-        ).bind(values.offer_number, values.country, values.field, values.company, min, max, values.deadline, values.deadline_time, values.description, key, pdf ? pdf.size : key ? old.bytes : 0, values.source, values.mode, values.divisions, values.release_opens_at, values.release_closes_at, lifecycle, isOpenForLifecycle(lifecycle), editId).run();
+          'UPDATE offers SET offer_number = ?, country = ?, field = ?, company = ?, min_weeks = ?, max_weeks = ?, deadline = ?, deadline_time = ?, description = ?, stipend = ?, cost_of_living = ?, accommodation = ?, working_hours = ?, pdf_key = ?, bytes = ?, source = ?, mode = ?, divisions = ?, release_opens_at = ?, release_closes_at = ?, lifecycle = ?, is_open = ? WHERE id = ?',
+        ).bind(values.offer_number, values.country, values.field, values.company, min, max, values.deadline, values.deadline_time, values.description, values.stipend, values.cost_of_living, values.accommodation, values.working_hours, key, pdf ? pdf.size : key ? old.bytes : 0, values.source, values.mode, values.divisions, values.release_opens_at, values.release_closes_at, lifecycle, isOpenForLifecycle(lifecycle), editId).run();
         if (old.pdf_key && !key) await files().delete(old.pdf_key);
         return Astro.redirect(`/portal/admin?msg=edited&open=${editId}#offer-${editId}`);
       } catch (e) {
@@ -314,8 +318,8 @@ if (Astro.request.method === 'POST') {
       const key = pdf ? `offers/${id}.pdf` : null;
       try {
         await db().prepare(
-          'INSERT INTO offers (id, offer_number, country, field, company, min_weeks, max_weeks, deadline, deadline_time, description, pdf_key, bytes, source, mode, divisions, release_opens_at, release_closes_at, lifecycle, is_open) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ).bind(id, values.offer_number, values.country, values.field, values.company, min, max, values.deadline, values.deadline_time, values.description, key, pdf?.size ?? 0, values.source, values.mode, values.divisions, values.release_opens_at, values.release_closes_at, lifecycle, isOpenForLifecycle(lifecycle)).run();
+          'INSERT INTO offers (id, offer_number, country, field, company, min_weeks, max_weeks, deadline, deadline_time, description, stipend, cost_of_living, accommodation, working_hours, pdf_key, bytes, source, mode, divisions, release_opens_at, release_closes_at, lifecycle, is_open) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).bind(id, values.offer_number, values.country, values.field, values.company, min, max, values.deadline, values.deadline_time, values.description, values.stipend, values.cost_of_living, values.accommodation, values.working_hours, key, pdf?.size ?? 0, values.source, values.mode, values.divisions, values.release_opens_at, values.release_closes_at, lifecycle, isOpenForLifecycle(lifecycle)).run();
         if (key && bytes) await files().put(key, bytes, { metadata: { type: 'application/pdf' } });
         return Astro.redirect('/portal/admin?msg=released');
       } catch (e) {

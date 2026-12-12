@@ -14,8 +14,12 @@ const facts = [
   { label: 'Employer', value: offer.company },
   { label: 'Field', value: offer.field },
   { label: 'Duration', value: weeks(offer) },
+  { label: 'Stipend', value: offer.stipend },
+  { label: 'Cost of living', value: offer.cost_of_living },
+  { label: 'Accommodation', value: offer.accommodation },
+  { label: 'Working hours', value: offer.working_hours },
   { label: 'Deadline', value: fmtDeadline(offer) },
-];
+].filter((f) => f.value);
 ---
 
 <Layout title={`${offer.country} · ${offer.offer_number}`} description={`IAESTE internship offer ${offer.offer_number} in ${offer.country}: ${offer.field} at ${offer.company}.`}>

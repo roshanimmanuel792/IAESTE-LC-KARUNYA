@@ -154,6 +154,22 @@ export const POST: APIRoute = async ({ request, locals }) => {
             instructions:
               'Copy the main job / duties paragraph only (often starts with “We are looking for…”). Not form labels or stipend tables.',
           },
+          stipend: {
+            type: 'text',
+            instructions: 'Payment / Gross Pay / Stipend as printed (include currency and period, e.g. 850 EUR / month).',
+          },
+          cost_of_living: {
+            type: 'text',
+            instructions: 'Estimated Cost of Living as printed (include currency/period when shown).',
+          },
+          accommodation: {
+            type: 'text',
+            instructions: 'Accommodation / Lodging value only (e.g. provided, not provided, or a short note).',
+          },
+          working_hours: {
+            type: 'text',
+            instructions: 'Working Hours / Week value only (e.g. 39.0 or 40 hours / week).',
+          },
         },
       } as never) as Promise<ClairicResult>;
 
@@ -185,6 +201,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
     min_weeks: min,
     max_weeks: max || min,
     description: '',
+    stipend: answerText(answers, 'stipend'),
+    cost_of_living: answerText(answers, 'cost_of_living'),
+    accommodation: answerText(answers, 'accommodation'),
+    working_hours: answerText(answers, 'working_hours'),
     deadline: answerText(answers, 'deadline'),
     divisions: [],
   };

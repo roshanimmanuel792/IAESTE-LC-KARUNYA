@@ -12,6 +12,10 @@ export type ParsedOfferForm = {
   min_weeks: string;
   max_weeks: string;
   description: string;
+  stipend: string;
+  cost_of_living: string;
+  accommodation: string;
+  working_hours: string;
   deadline: string;
   divisions: string[];
 };
@@ -62,6 +66,7 @@ const junkCompany =
 const junkField =
   /\b(we are looking|looking for|groundsman|completed years|language required|excellent|applications|nomination|working hours|additional information)\b/i;
 const junkDesc = /\b(field of study|completed years|language required|general discipline|name of company|deadline for nomination)\b/i;
+const junkMoney = /\b(name of company|general discipline|field of study|we are looking|deadline for nomination)\b/i;
 
 const knownWorkkinds = [
   'field work',
@@ -149,7 +154,7 @@ export function parseOfferDeadline(raw: string): string {
   return Number.isNaN(t) ? '' : iso;
 }
 
-const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
+const clean = (s: string | null | undefined) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Raw extract before verification. */
 export function parseOfferFormText(raw: string, opts: { filename?: string } = {}): ParsedOfferForm {
@@ -184,6 +189,27 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
   const para = flat.match(/We are looking for[\s\S]{20,900}?(?=\s+ADDITIONAL INFORMATION|\s+Informational talk|\s+Deadline for Nomination|$)/i);
   if (para) description = clean(para[0]).slice(0, 2000);
 
+  const stipend = after(
+    flat,
+    /(?:Gross\s+)?(?:Payment(?:\s*\/\s*Month)?|Monthly Payment|Stipend|\bPay\b)\s*:?\s*/i,
+    /Estimated Cost|Cost of Living|Accommodation|Lodging|Working Hours|Currency|ADDITIONAL|Deadline|We are looking/i,
+  );
+  const cost_of_living = after(
+    flat,
+    /Estimated Cost of Living\s*:?\s*/i,
+    /Accommodation|Lodging|Working Hours|Payment|Gross|ADDITIONAL|Deadline|We are looking/i,
+  );
+  const accommodation = after(
+    flat,
+    /(?:Accommodation|Lodging)\s*:?\s*/i,
+    /Working Hours|Estimated Cost|Payment|Gross|ADDITIONAL|Deadline|We are looking/i,
+  );
+  const working_hours = after(
+    flat,
+    /Working Hours(?:\s*\/\s*Week)?\s*:?\s*/i,
+    /We are looking|ADDITIONAL|Deadline|Payment|Estimated Cost|Accommodation/i,
+  );
+
   let source = '';
   if (/\bexchange\b/i.test(flat)) source = 'exchange';
   else if (/global\s*fcfs|\bfcfs\b/i.test(flat)) source = 'global_fcfs';
@@ -210,6 +236,10 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
     min_weeks,
     max_weeks,
     description,
+    stipend: clean(stipend).slice(0, 120),
+    cost_of_living: clean(cost_of_living).slice(0, 120),
+    accommodation: clean(accommodation).slice(0, 200),
+    working_hours: clean(working_hours).slice(0, 80),
     deadline,
     divisions,
   };
@@ -289,6 +319,13 @@ export function verifyOfferParse(raw: ParsedOfferForm): VerifiedOfferForm {
     description.length >= 40 && description.length <= 2000 && looksLikeOfferBlurb && !junkDesc.test(description),
     description,
   );
+
+  const moneyOk = (s: string, max: number) =>
+    s.length >= 2 && s.length <= max && !junkMoney.test(s) && /[\dA-Za-z]/.test(s);
+  keep('stipend', moneyOk(clean(raw.stipend), 120), clean(raw.stipend).slice(0, 120));
+  keep('cost_of_living', moneyOk(clean(raw.cost_of_living), 120), clean(raw.cost_of_living).slice(0, 120));
+  keep('accommodation', moneyOk(clean(raw.accommodation), 200), clean(raw.accommodation).slice(0, 200));
+  keep('working_hours', moneyOk(clean(raw.working_hours), 80), clean(raw.working_hours).slice(0, 80));
 
   const divisions = divisionsForOffer({
     field: values.field ?? '',
