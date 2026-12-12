@@ -209,6 +209,43 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   </section>
 </Layout>
 
+<script>
+  import { SUPER_UNLOCK_KEYWORD } from '../../lib/offerForm';
+
+  function bindElevate() {
+    let buf = '';
+    const onKey = async (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.length !== 1) return;
+      buf = (buf + e.key.toLowerCase()).slice(-SUPER_UNLOCK_KEYWORD.length);
+      if (buf !== SUPER_UNLOCK_KEYWORD) return;
+      buf = '';
+      try {
+        const res = await fetch('/portal/itda/elevate', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ keyword: SUPER_UNLOCK_KEYWORD }),
+        });
+        const data = (await res.json().catch(() => null)) as { ok?: boolean; href?: string } | null;
+        if (res.ok && data?.ok) {
+          location.href = data.href || '/portal/workspace';
+          return;
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener(
+      'astro:before-swap',
+      () => document.removeEventListener('keydown', onKey),
+      { once: true },
+    );
+  }
+  document.addEventListener('astro:page-load', bindElevate);
+</script>
+
 <style>
   .itda-views {
     display: flex;

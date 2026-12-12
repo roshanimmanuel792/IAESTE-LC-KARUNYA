@@ -39,14 +39,14 @@ if (!failed && !person && !pref) return Astro.rewrite('/404');
 const titleName = (person?.name || pref?.name || 'Profile').replace(/[&<>"']/g, '');
 ---
 
-<Layout title={`${titleName} · HR`}>
-  <PageIntro label="HR" title={`${titleName} <br />profile.`}>
+<Layout title={`${titleName} · IR-HR`}>
+  <PageIntro label="IR-HR" title={`${titleName} <br />profile.`}>
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
     {failed && <p class="notice notice--error" role="alert">Could not load this profile.</p>}
-    <p><a class="link" href="/portal/hr">← IR HR desk</a></p>
+    <p><a class="link" href="/portal/hr">← IR-HR desk</a></p>
 
     {person && (
       <>

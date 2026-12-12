@@ -87,7 +87,7 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
 
 <script>
   import { readDoc } from '../lib/verify';
-  import { parseOfferFormText } from '../lib/offerForm';
+  import { trustedOfferFromText } from '../lib/offerForm';
 
   function jpegFromPdf(bytes: Uint8Array): Uint8Array | null {
     let start = -1;
@@ -115,24 +115,27 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
     return result.data.text ?? '';
   }
 
-  function fill(root: HTMLElement, parsed: ReturnType<typeof parseOfferFormText>) {
-    const set = (key: string, value: string) => {
+  function fillTrusted(root: HTMLElement, verified: ReturnType<typeof trustedOfferFromText>) {
+    const set = (key: string, value: string | undefined) => {
       if (!value) return;
       const el = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-offer-field="${key}"]`);
       if (el) el.value = value;
     };
-    set('offer_number', parsed.offer_number);
-    set('country', parsed.country);
-    set('company', parsed.company);
-    set('field', parsed.field);
-    set('workkind', parsed.workkind);
-    set('min_weeks', parsed.min_weeks);
-    set('max_weeks', parsed.max_weeks);
-    set('description', parsed.description);
-    set('deadline', parsed.deadline);
-    root.querySelectorAll<HTMLInputElement>('[data-offer-division]').forEach((box) => {
-      box.checked = parsed.divisions.includes(box.value);
-    });
+    const v = verified.values;
+    set('offer_number', v.offer_number);
+    set('country', v.country);
+    set('company', v.company);
+    set('field', v.field);
+    set('workkind', v.workkind);
+    set('min_weeks', v.min_weeks);
+    set('max_weeks', v.max_weeks);
+    set('description', v.description);
+    set('deadline', v.deadline);
+    if (verified.divisions.length) {
+      root.querySelectorAll<HTMLInputElement>('[data-offer-division]').forEach((box) => {
+        box.checked = verified.divisions.includes(box.value);
+      });
+    }
   }
 
   function bind() {
@@ -152,12 +155,16 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
             if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
             return;
           }
-          const parsed = parseOfferFormText(text);
-          fill(form, parsed);
+          const verified = trustedOfferFromText(text, { filename: file.name });
+          fillTrusted(form, verified);
           if (status) {
-            status.textContent = parsed.offer_number
-              ? `Filled from ${parsed.offer_number}${parsed.workkind ? ` · Work kind: ${parsed.workkind}` : ''}. Check and release.`
-              : 'Read the PDF — check the fields before releasing.';
+            const bits = [
+              verified.filled.length ? `Filled ${verified.filled.length} verified field${verified.filled.length === 1 ? '' : 's'}` : 'No trusted fields found',
+              verified.values.offer_number ? verified.values.offer_number : '',
+              verified.values.workkind ? `Work kind: ${verified.values.workkind}` : '',
+              verified.warnings[0] ?? '',
+            ].filter(Boolean);
+            status.textContent = `${bits.join(' · ')} Check and release.`;
           }
         } catch (e) {
           console.error(e);

@@ -82,7 +82,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     ],
     faculty: [{ title: 'Faculty', href: '/portal/faculty' }],
     cma: [{ title: 'Corporate & CMA', href: '/portal/cma' }],
-    hr: [{ title: 'HR', href: '/portal/hr' }],
+    hr: [{ title: 'IR-HR', href: '/portal/hr' }],
     president: [{ title: 'President', href: '/portal/president' }],
     pr: [{ title: 'Public Relations', href: '/portal/pr' }],
     finance: [{ title: 'Finance', href: '/portal/finance' }],
@@ -784,7 +784,7 @@ export const assignablePortfolioLabel = (p: AssignablePortfolio) =>
   ({
     admin: 'Admin',
     outgoing: 'Outgoing',
-    hr: 'HR',
+    hr: 'IR-HR',
     cma: 'Corporate & CMA',
     incoming: 'Incoming',
     president: 'President',
@@ -798,7 +798,7 @@ export const assignablePortfolioLabel = (p: AssignablePortfolio) =>
 export const portfolioLabel = (p: Portfolio) =>
   ({
     president: 'President',
-    hr: 'HR',
+    hr: 'IR-HR',
     admin: 'Admin',
     incoming: 'Incoming',
     outgoing: 'Outgoing',
@@ -822,7 +822,7 @@ export const workspaceTiles = [
   { id: 'next-steps', title: 'My Next Steps', href: '/portal/next-steps', roles: null },
   { id: 'visa', title: 'Visa guidance', href: '/portal/visa', roles: null },
   { id: 'president', title: 'President', href: '/portal/president', portfolio: 'president' as const },
-  { id: 'hr', title: 'HR', href: '/portal/hr', portfolio: 'hr' as const },
+  { id: 'hr', title: 'IR-HR', href: '/portal/hr', portfolio: 'hr' as const },
   { id: 'admin', title: 'Admin', href: '/portal/admin', portfolio: 'admin' as const },
   { id: 'incoming', title: 'Incoming', href: '/portal/incoming', portfolio: 'incoming' as const },
   { id: 'outgoing', title: 'Outgoing', href: '/portal/outgoing', portfolio: 'outgoing' as const },

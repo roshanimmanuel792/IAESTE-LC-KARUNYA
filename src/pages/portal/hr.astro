@@ -131,17 +131,17 @@ const byRole = coordinators.reduce<Record<string, number>>((acc, m) => {
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 ---
 
-<Layout title="HR">
+<Layout title="IR-HR">
   <PageIntro
     label="Portfolio"
-    title="IR HR <br />desk."
+    title="IR-HR <br />desk."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Could not load HR data. Apply migration 0021 if needed.</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load IR-HR data. Apply migration 0021 if needed.</p>}
     {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
 
     <p class="label" id="preferences">Preference forms ({prefs.length})</p>

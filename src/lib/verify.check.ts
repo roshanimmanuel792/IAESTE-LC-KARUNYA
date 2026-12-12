@@ -127,6 +127,7 @@ assert.equal(canAccess('member', 'itda'), false);
 assert.equal(canAccess('admin', 'itda'), false);
 assert.deepEqual([...portfolios], ['president', 'hr', 'admin', 'incoming', 'outgoing', 'pr', 'cma', 'finance', 'itda']);
 assert.equal(portfolioLabel('cma'), 'Corporate & CMA');
+assert.equal(portfolioLabel('hr'), 'IR-HR');
 assert.equal(parseItdaTemplateStatus('pending'), 'pending');
 assert.equal(parseItdaTemplateStatus('completed'), 'completed');
 assert.equal(parseItdaTemplateStatus('done'), null);
@@ -458,21 +459,39 @@ assert.ok(!pulErrors.some((e) => e.includes('signatures')));
 assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
 
 {
-  const { parseOfferFormText, parseOfferDeadline, divisionsForOffer } = await import('./offerForm.ts');
+  const {
+    trustedOfferFromText,
+    parseOfferDeadline,
+    divisionsForOffer,
+    normalizeOfferNumber,
+    canManageMemberRoles,
+  } = await import('./offerForm.ts');
   const sample =
-    'INTERNSHIP OFFER AT-2025-1002BO IAESTE Vienna, Austria Name of Company Tree Bee General Discipline Forestry Field of Study Completed Years of Study Working Environment: Field work Working Hours / Week: 39.0 We are looking for a highly motivated groundsman joining our team in aboricultural work. Our iob is outdoors in nature. ADDITIONAL INFORMATION Deadline for Nomination - IO-Apr-2025 On Behalf of Receiving Country - IAESTE Austria 6-12 weeks';
-  const parsed = parseOfferFormText(sample);
-  assert.equal(parsed.offer_number, 'AT-2025-1002BO');
-  assert.equal(parsed.country, 'Austria');
-  assert.equal(parsed.company, 'Tree Bee');
-  assert.equal(parsed.field, 'Forestry');
-  assert.equal(parsed.workkind, 'Field work');
-  assert.equal(parsed.min_weeks, '6');
-  assert.equal(parsed.max_weeks, '12');
-  assert.equal(parsed.deadline, '2025-04-10');
+    'INTERNSHIP OFFER AT-2025-1002BO IAESTE Vienna, Austria Name of Company Tree Bee General Discipline Forestry Field of Study Completed Years of Study Working Environment: Field work Working Hours / Week: 39.0 We are looking for a highly motivated groundsman joining our team in aboricultural work. Our job is outdoors in nature. ADDITIONAL INFORMATION Deadline for Nomination - IO-Apr-2025 On Behalf of Receiving Country - IAESTE Austria 6-12 weeks';
+  const verified = trustedOfferFromText(sample, { filename: 'AT-2025-1002BO.pdf' });
+  assert.equal(verified.values.offer_number, 'AT-2025-1002BO');
+  assert.equal(verified.values.country, 'Austria');
+  assert.equal(verified.values.company, 'Tree Bee');
+  assert.equal(verified.values.field, 'Forestry');
+  assert.equal(verified.values.workkind, 'Field work');
+  assert.equal(verified.values.min_weeks, '6');
+  assert.equal(verified.values.max_weeks, '12');
+  assert.equal(verified.values.deadline, '2025-04-10');
   assert.equal(parseOfferDeadline('IO-Apr-2025'), '2025-04-10');
-  assert.ok(parsed.divisions.includes('Agriculture'));
-  assert.ok(divisionsForOffer({ field: 'Computer Science', workkind: 'software lab' }).includes('Computer Science and Engineering'));
+  assert.ok(verified.divisions.includes('Agriculture'));
+  assert.ok(!verified.divisions.includes('Mechanical Engineering'));
+  assert.equal(normalizeOfferNumber('AT-2025-1002B0'), 'AT-2025-1002BO');
+  const noisy = trustedOfferFromText(
+    'Business or Product 450 EUR Estimated Cost of Living we gre looking for a highly otisdied grondsmarn',
+    { filename: 'scan.pdf' },
+  );
+  assert.equal(noisy.values.company, undefined);
+  assert.equal(noisy.values.field, undefined);
+  assert.ok(divisionsForOffer({ field: 'Computer Science', workkind: 'software' }).includes('Computer Science and Engineering'));
+  assert.equal(canManageMemberRoles('admin'), false);
+  assert.equal(canManageMemberRoles('itda'), true);
+  assert.equal(canManageMemberRoles('president'), true);
+  assert.equal(canManageMemberRoles('super'), true);
 }
 
 console.log('verify: all checks passed');

@@ -36,10 +36,11 @@ import {
   validEmail,
   type ApplicationStatus,
 } from '../../lib/members';
-import { divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
+import { canManageMemberRoles, divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
 const isSuper = me.role === 'super';
+const canRoles = canManageMemberRoles(me.role);
 const memberErrors: string[] = [];
 let memberNotice = '';
 const driveErrors: string[] = [];
@@ -107,7 +108,8 @@ if (Astro.request.method === 'POST') {
     const email = get('email', 200).toLowerCase(), role = get('role', 40) as Role;
     const division = get('division', 80);
     const removing = form.get('intent') === 'member-remove';
-    if (email === me.email) memberErrors.push("You can't change or remove your own account. Ask another admin.");
+    if (!canRoles) memberErrors.push('Only ITDA, President, or Super can change roles or remove members.');
+    else if (email === me.email) memberErrors.push("You can't change or remove your own account. Ask another admin.");
     else if (!removing && !roles.includes(role)) memberErrors.push('Choose a valid role.');
     else if (!removing && division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number])) memberErrors.push('Choose a valid division.');
     else if (!isSuper && (await touchesSuper(email, removing ? undefined : role))) memberErrors.push('Only a super account can change or remove super members.');
@@ -159,8 +161,8 @@ if (Astro.request.method === 'POST') {
            ${setRole ? ', role = excluded.role' : ''}
            ${setDiv ? ', division = excluded.division' : ''}`;
       const batches = [
-        { rows: allowed.filter((r) => r.role && r.division !== null), setRole: true, setDiv: true },
-        { rows: allowed.filter((r) => r.role && r.division === null), setRole: true, setDiv: false },
+        { rows: allowed.filter((r) => r.role && r.division !== null), setRole: canRoles, setDiv: true },
+        { rows: allowed.filter((r) => r.role && r.division === null), setRole: canRoles, setDiv: false },
         { rows: allowed.filter((r) => !r.role && r.division !== null), setRole: false, setDiv: true },
         { rows: allowed.filter((r) => !r.role && r.division === null), setRole: false, setDiv: false },
       ].filter((g) => g.rows.length);
@@ -695,7 +697,7 @@ const zipJob = (o: Offer, list: Application[]) =>
     <p class="muted note">Publish a join window. Non-members who sign in with Google go to <a class="link" href="/portal/join">/portal/join</a>. Approving an EoI adds them to Members.</p>
 
     <details class="panel" open={drives.length === 0 || !!driveEditId || driveErrors.length > 0}>
-      <summary class="h2">{driveEditId && editingDrive ? 'Edit drive' : 'Add drive'}</summary>
+      <summary class="h2">{driveEditId && editingDrive ? 'Edit membership drive' : 'Publish new membership drive'}</summary>
       <form class="form" method="post">
         <input type="hidden" name="intent" value="drive-save" />
         {driveEditId && editingDrive && <input type="hidden" name="id" value={driveEditId} />}
@@ -709,7 +711,7 @@ const zipJob = (o: Offer, list: Application[]) =>
         <label class="field"><span>Instructions</span><textarea name="instructions" maxlength="2000" rows="3">{driveValues.instructions}</textarea></label>
         <label class="check"><input type="checkbox" name="published" value="1" checked={driveValues.published === '1'} /> Published (open for EoIs when in window)</label>
         <div class="send">
-          <button class="btn" type="submit">{driveEditId && editingDrive ? 'Save changes' : 'Save drive'}</button>
+          <button class="btn" type="submit">{driveEditId && editingDrive ? 'Save changes' : 'Publish drive'}</button>
           {driveEditId && editingDrive && <a class="link" href="/portal/admin#membership">Cancel</a>}
         </div>
       </form>
@@ -728,7 +730,7 @@ const zipJob = (o: Offer, list: Application[]) =>
                 </td>
                 <td class="muted">{d.opens_at || '…'} → {d.closes_at || '…'}</td>
                 <td>{isDriveOpenNow(d) ? 'Open now' : d.published ? 'Published (outside window)' : 'Unpublished'}</td>
-                <td class="actions">
+                <td class="cell-acts">
                   <a class="link" href={`/portal/admin?drive=${d.id}#membership`}>Edit</a>
                   <form method="post" onsubmit="return confirm('Delete this drive and its EoIs?')">
                     <input type="hidden" name="intent" value="drive-delete" />
@@ -783,7 +785,7 @@ const zipJob = (o: Offer, list: Application[]) =>
 
   <section class="container stack section-tight" id="members" aria-labelledby="members-title">
     <p class="label" id="members-title">Members ({members.length})</p>
-    <p class="muted note">Only people on this list can open portal workspaces. Non-members with an open drive can still submit an EoI at /portal/join. Roles: member, admin, outgoing, hr, Corporate & CMA (cma), incoming, faculty, super.</p>
+    <p class="muted note">Only people on this list can open portal workspaces. Non-members with an open drive can still submit an EoI at /portal/join. Roles: member, admin, outgoing, IR-HR (hr), Corporate & CMA (cma), incoming, faculty, president, pr, finance, itda, super. Role changes: ITDA, President, or Super only.</p>
     {memberNotice && <p class="notice notice--ok" role="status">{memberNotice}</p>}
     {memberErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{memberErrors.map((e) => <li>{e}</li>)}</ul></div>}
 
@@ -811,7 +813,7 @@ const zipJob = (o: Offer, list: Application[]) =>
         </label>
         <div class="send">
           <button class="btn" type="submit">Add member</button>
-          <p class="muted note">Added as a member. Set their division so they only see matching offers. Change role below for portfolio heads.</p>
+          <p class="muted note">Added as a member.{canRoles ? ' Change role below for portfolio heads.' : ' Ask ITDA, President, or Super to assign a desk role.'}</p>
         </div>
       </form>
     </div>
@@ -823,15 +825,14 @@ const zipJob = (o: Offer, list: Application[]) =>
           <tbody>
             {members.map((m) => {
               const locked = m.email === me.email || (!isSuper && m.role === 'super');
+              const canEdit = canRoles && !locked;
               return (
                 <tr>
                   <td>{m.name}</td>
                   <td>{m.email}</td>
                   <td>{m.register_number || <span class="muted">-</span>}</td>
                   <td>
-                    {locked ? (
-                      <span class="muted">{m.role}{m.email === me.email ? ' (you)' : ''} · {m.division || 'no division'}</span>
-                    ) : (
+                    {canEdit ? (
                       <form method="post" class="inline member-edit">
                         <input type="hidden" name="intent" value="member-role" />
                         <input type="hidden" name="email" value={m.email} />
@@ -844,10 +845,12 @@ const zipJob = (o: Offer, list: Application[]) =>
                         </select>
                         <button class="pick" type="submit">Save</button>
                       </form>
+                    ) : (
+                      <span class="muted">{m.role}{m.email === me.email ? ' (you)' : ''} · {m.division || 'no division'}</span>
                     )}
                   </td>
-                  <td>
-                    {!locked && (
+                  <td class="cell-acts">
+                    {canEdit && (
                       <form method="post" onsubmit="return confirm('Remove this member? They will no longer be able to sign in.')">
                         <input type="hidden" name="intent" value="member-remove" />
                         <input type="hidden" name="email" value={m.email} />
@@ -932,7 +935,13 @@ const zipJob = (o: Offer, list: Application[]) =>
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   th { text-align: left; font-weight: 500; color: var(--muted); }
-  th, td { padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th, td { padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+  td.cell-acts {
+    display: table-cell;
+    white-space: nowrap;
+    vertical-align: top;
+  }
+  td.cell-acts form { display: inline; margin: 0; padding: 0; border: 0; }
   .docs, .proof { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
   .contact { display: grid; gap: var(--s-1); }
   .picked td { background: #2e7d4f14; }
