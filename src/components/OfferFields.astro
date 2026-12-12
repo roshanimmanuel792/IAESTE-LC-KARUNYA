@@ -69,16 +69,13 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
   <label class="field"><span>Stipend / payment</span><input name="stipend" maxlength="120" placeholder="e.g. 850 EUR / month" value={val('stipend')} data-offer-field="stipend" /></label>
   <label class="field"><span>Cost of living</span><input name="cost_of_living" maxlength="120" placeholder="e.g. 700–900 EUR / month" value={val('cost_of_living')} data-offer-field="cost_of_living" /></label>
 </div>
-<div class="row">
-  <label class="field"><span>Accommodation</span><input name="accommodation" maxlength="200" placeholder="e.g. Provided / not provided" value={val('accommodation')} data-offer-field="accommodation" /></label>
-  <label class="field"><span>Working hours</span><input name="working_hours" maxlength="80" placeholder="e.g. 39.0 / week" value={val('working_hours')} data-offer-field="working_hours" /></label>
-</div>
-<p class="muted note">Optional — autofilled from the offer form when present (Payment, Estimated Cost of Living, Accommodation, Working Hours).</p>
+<label class="field"><span>Accommodation</span><input name="accommodation" maxlength="200" placeholder="e.g. Provided / not provided" value={val('accommodation')} data-offer-field="accommodation" /></label>
+<p class="muted note">Optional — autofilled from the offer form when present (Payment, Estimated Cost of Living, Accommodation).</p>
 <div class="row">
   <label class="field"><span>Deadline date</span><input name="deadline" type="date" min={minDate} required value={val('deadline')} data-offer-field="deadline" /></label>
-  <label class="field"><span>Deadline time (India)</span><input name="deadline_time" type="time" required value={val('deadline_time') || '23:59'} /></label>
+  <label class="field"><span>Deadline time (India)</span><input name="deadline_time" type="time" required value={val('deadline_time') || '20:30'} /></label>
 </div>
-<p class="muted note">Once lifecycle is Released, students can apply until this deadline. Applications are still accepted for {graceHours} hours after it, then the offer stops accepting.</p>
+<p class="muted note">Leave deadline blank until LC mail sets it (default time 8:30 PM India). Once Released, students can apply until then (+ {graceHours} h grace).</p>
 <input type="hidden" name="workkind" value={val('workkind')} data-offer-field="workkind" />
 <fieldset class="divisions">
   <legend>Division tags</legend>
@@ -143,9 +140,8 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
     set('stipend', v.stipend);
     set('cost_of_living', v.cost_of_living);
     set('accommodation', v.accommodation);
-    set('working_hours', v.working_hours);
     set('description', v.description);
-    set('deadline', v.deadline);
+    // Deadline is from LC mail — never overwrite from PDF autofill.
     if (verified.divisions.length) {
       root.querySelectorAll<HTMLInputElement>('[data-offer-division]').forEach((box) => {
         box.checked = verified.divisions.includes(box.value);
@@ -182,6 +178,10 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
     document.querySelectorAll<HTMLInputElement>('[data-offer-pdf]').forEach((input) => {
       if (input.dataset.bound === '1') return;
       input.dataset.bound = '1';
+      // Clear so choosing the same file again fires change (and re-runs autofill).
+      input.addEventListener('click', () => {
+        input.value = '';
+      });
       input.addEventListener('change', async () => {
         const file = input.files?.[0];
         const form = input.closest('form');
@@ -195,12 +195,13 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
             if (status) status.textContent = 'AI unavailable or sparse — trying on-device OCR…';
             const bytes = new Uint8Array(await file.arrayBuffer());
             const text = await textFromPdf(bytes);
-            if (!text.trim()) {
+            // Scanned PDFs often have no text — still pull offer number from the filename.
+            verified = trustedOfferFromText(text, { filename: file.name });
+            via = text.trim() ? 'on-device OCR' : 'filename';
+            if (!verified.filled.length) {
               if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
               return;
             }
-            verified = trustedOfferFromText(text, { filename: file.name });
-            via = 'on-device OCR';
           }
           fillTrusted(form, verified);
           if (status) {

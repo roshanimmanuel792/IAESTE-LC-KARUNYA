@@ -484,11 +484,10 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(verified.values.workkind, 'Field work');
   assert.equal(verified.values.min_weeks, '6');
   assert.equal(verified.values.max_weeks, '12');
-  assert.equal(verified.values.deadline, '2025-04-10');
+  assert.equal(verified.values.deadline, undefined);
   assert.equal(verified.values.stipend, '850 EUR / month');
   assert.equal(verified.values.cost_of_living, '700 EUR / month');
   assert.equal(verified.values.accommodation, 'Not provided');
-  assert.equal(verified.values.working_hours, '39.0');
   assert.equal(parseOfferDeadline('IO-Apr-2025'), '2025-04-10');
   assert.ok(verified.divisions.includes('Agriculture'));
   assert.ok(!verified.divisions.includes('Mechanical Engineering'));
@@ -496,7 +495,13 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
     verified.values.description &&
       /^we are looking for/i.test(verified.values.description),
   );
-  const { verifyOfferParse } = await import('./offerForm.ts');
+  const { verifyOfferParse, offerNumberFromFilename } = await import('./offerForm.ts');
+  assert.equal(offerNumberFromFilename('BE-2025-023-VUB.pdf'), 'BE-2025-023-VUB');
+  assert.equal(normalizeOfferNumber('BE-2025-023-VUB'), 'BE-2025-023-VUB');
+  assert.equal(normalizeOfferNumber('AT-2025-1002B0'), 'AT-2025-1002BO');
+  const fromScanName = trustedOfferFromText('', { filename: 'BE-2025-023-VUB.pdf' });
+  assert.equal(fromScanName.values.offer_number, 'BE-2025-023-VUB');
+  assert.equal(fromScanName.values.country, 'Belgium');
   const paraphrased = verifyOfferParse({
     offer_number: 'AT-2025-1002BO',
     country: 'Austria',
@@ -512,13 +517,12 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
     stipend: '850 EUR / month',
     cost_of_living: '700 EUR / month',
     accommodation: 'Not provided',
-    working_hours: '39.0',
     deadline: '2025-04-10',
     divisions: [],
   });
   assert.ok(paraphrased.values.description && paraphrased.values.description.length >= 40);
   assert.equal(paraphrased.values.stipend, '850 EUR / month');
-  assert.equal(normalizeOfferNumber('AT-2025-1002B0'), 'AT-2025-1002BO');
+  assert.equal(paraphrased.values.deadline, undefined);
   const noisy = trustedOfferFromText(
     'Business or Product 450 EUR Estimated Cost of Living we gre looking for a highly otisdied grondsmarn',
     { filename: 'scan.pdf' },

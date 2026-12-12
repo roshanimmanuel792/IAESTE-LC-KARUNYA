@@ -2,7 +2,12 @@ export const prerender = false;
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { canAccess } from '../../../lib/auth';
-import { divisionsForOffer, verifyOfferParse, type ParsedOfferForm } from '../../../lib/offerForm';
+import {
+  divisionsForOffer,
+  offerNumberFromFilename,
+  verifyOfferParse,
+  type ParsedOfferForm,
+} from '../../../lib/offerForm';
 
 type ClairicAnswer = { value?: string | number | null; confidence?: number; p_null?: number };
 type ClairicResult = { answers?: Record<string, ClairicAnswer>; usage?: Record<string, number> };
@@ -123,7 +128,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
         fields: {
           offer_number: {
             type: 'text',
-            instructions: 'IAESTE offer number like AT-2025-1002BO (country code, year, digits, letters).',
+            instructions:
+              'IAESTE offer number exactly as printed (e.g. AT-2025-1002BO or BE-2025-023-VUB — keep any hyphen before the letter tail).',
           },
           country: { type: 'text', instructions: 'Host country name only (e.g. Austria), not the city.' },
           company: { type: 'text', instructions: 'Value of Name of Company only.' },
@@ -137,10 +143,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
           },
           min_weeks: { type: 'number', instructions: 'Minimum internship duration in whole weeks.' },
           max_weeks: { type: 'number', instructions: 'Maximum internship duration in whole weeks.' },
-          deadline: {
-            type: 'date',
-            instructions: 'Deadline for Nomination as YYYY-MM-DD.',
-          },
           source: {
             type: 'text',
             instructions: 'One of: exchange, global, global_fcfs (from Global / Exchange / FCFS on the form).',
@@ -166,10 +168,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
             type: 'text',
             instructions: 'Accommodation / Lodging value only (e.g. provided, not provided, or a short note).',
           },
-          working_hours: {
-            type: 'text',
-            instructions: 'Working Hours / Week value only (e.g. 39.0 or 40 hours / week).',
-          },
         },
       } as never) as Promise<ClairicResult>;
 
@@ -190,8 +188,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const min = answerText(answers, 'min_weeks');
   const max = answerText(answers, 'max_weeks');
   const jobText = answerText(answers, 'job_text');
+  const fromName = offerNumberFromFilename(filename);
+  const fromAi = answerText(answers, 'offer_number');
   const raw: ParsedOfferForm = {
-    offer_number: answerText(answers, 'offer_number') || (filename.match(/([A-Za-z]{2}-\d{4}-[A-Za-z0-9]+)/)?.[1] ?? ''),
+    // Filename wins when it has a full number — Clairic often truncates BE-2025-023-VUB → BE-2025-023.
+    offer_number: fromName || fromAi,
     country: answerText(answers, 'country'),
     company: answerText(answers, 'company'),
     field: answerText(answers, 'field'),
@@ -204,8 +205,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     stipend: answerText(answers, 'stipend'),
     cost_of_living: answerText(answers, 'cost_of_living'),
     accommodation: answerText(answers, 'accommodation'),
-    working_hours: answerText(answers, 'working_hours'),
-    deadline: answerText(answers, 'deadline'),
+    deadline: '',
     divisions: [],
   };
   if (raw.mode === 'onsite' || raw.mode === 'on_site') raw.mode = 'onsite';

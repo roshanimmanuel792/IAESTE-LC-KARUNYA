@@ -15,7 +15,6 @@ export type ParsedOfferForm = {
   stipend: string;
   cost_of_living: string;
   accommodation: string;
-  working_hours: string;
   deadline: string;
   divisions: string[];
 };
@@ -50,16 +49,22 @@ export const countryFromOfferNumber = (no: string) => {
   return code ? countryByCode[code] ?? '' : '';
 };
 
-/** Fix common OCR swaps in the letter tail of an offer number (B0 → BO). */
+/** Fix common OCR swaps in the letter tail (B0 → BO). Accepts AT-2025-1002BO and BE-2025-023-VUB. */
 export function normalizeOfferNumber(raw: string): string {
   const cleaned = raw.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  const m = cleaned.match(/^([A-Z]{2})-(\d{4})-(\d+)([A-Z0-9]*)$/);
+  const m = cleaned.match(/^([A-Z]{2})-(\d{4})-(\d+)(?:-([A-Z0-9]+)|([A-Z0-9]*))$/);
   if (!m) return '';
-  const letters = m[4].replace(/0/g, 'O').replace(/1/g, 'I');
-  return `${m[1]}-${m[2]}-${m[3]}${letters}`;
+  const hyphenated = m[4] != null;
+  const letters = (m[4] ?? m[5] ?? '').replace(/0/g, 'O').replace(/1/g, 'I');
+  if (!letters) return `${m[1]}-${m[2]}-${m[3]}`;
+  return hyphenated ? `${m[1]}-${m[2]}-${m[3]}-${letters}` : `${m[1]}-${m[2]}-${m[3]}${letters}`;
 }
 
-export const isValidOfferNumber = (s: string) => /^[A-Z]{2}-\d{4}-\d+[A-Z]*$/.test(s);
+export const isValidOfferNumber = (s: string) => /^[A-Z]{2}-\d{4}-\d+(?:-[A-Z]+|[A-Z]*)?$/.test(s);
+
+/** Prefer a full offer number from the PDF filename when present (scanned forms often have no text layer). */
+export const offerNumberFromFilename = (filename: string) =>
+  normalizeOfferNumber(filename.match(/([A-Za-z]{2}-\d{4}-\d+(?:-[A-Za-z0-9]+|[A-Za-z0-9]*))/)?.[1] ?? '');
 
 const junkCompany =
   /\b(business or product|estimated cost|eur|per month|website|address of company|number of employees|internship|student required|general discipline|working environment|deadline)\b/i;
@@ -161,10 +166,10 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
   const text = raw.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/\r/g, '');
   const flat = clean(text.replace(/\n+/g, ' '));
 
-  const fromFile = opts.filename
-    ? normalizeOfferNumber((opts.filename.match(/([A-Za-z]{2}-\d{4}-[A-Za-z0-9]+)/)?.[1] ?? ''))
-    : '';
-  const fromText = normalizeOfferNumber((flat.match(/\b([A-Z]{2}-\d{4}-[A-Z0-9]+)\b/i)?.[1] ?? ''));
+  const fromFile = opts.filename ? offerNumberFromFilename(opts.filename) : '';
+  const fromText = normalizeOfferNumber(
+    (flat.match(/\b([A-Z]{2}-\d{4}-\d+(?:-[A-Z0-9]+|[A-Z0-9]*))\b/i)?.[1] ?? ''),
+  );
   const offer_number = fromFile || fromText;
 
   const iaesteLine = flat.match(/IAESTE\s+[^,]{0,40},\s*([A-Za-z][A-Za-z .]{1,40}?)(?:\s+INTERNSHIP|\s+Name of Company|\s+STUDENT|$)/i);
@@ -204,11 +209,6 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
     /(?:Accommodation|Lodging)\s*:?\s*/i,
     /Working Hours|Estimated Cost|Payment|Gross|ADDITIONAL|Deadline|We are looking/i,
   );
-  const working_hours = after(
-    flat,
-    /Working Hours(?:\s*\/\s*Week)?\s*:?\s*/i,
-    /We are looking|ADDITIONAL|Deadline|Payment|Estimated Cost|Accommodation/i,
-  );
 
   let source = '';
   if (/\bexchange\b/i.test(flat)) source = 'exchange';
@@ -219,9 +219,6 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
   if (/\bhybrid\b/i.test(flat)) mode = 'hybrid';
   else if (/\bremote\b/i.test(flat)) mode = 'remote';
   else if (/\bon[\s-]?site\b/i.test(flat)) mode = 'onsite';
-
-  const deadlineRaw = after(flat, /Deadline for Nomination\s*[-–:]?\s*/i, /On Behalf|Receiving Country|IAESTE Austria|IAESTE [A-Z]|$/i);
-  const deadline = parseOfferDeadline(deadlineRaw || flat);
 
   const divisions = divisionsForOffer({ field, workkind, company });
 
@@ -239,8 +236,8 @@ export function parseOfferFormText(raw: string, opts: { filename?: string } = {}
     stipend: clean(stipend).slice(0, 120),
     cost_of_living: clean(cost_of_living).slice(0, 120),
     accommodation: clean(accommodation).slice(0, 200),
-    working_hours: clean(working_hours).slice(0, 80),
-    deadline,
+    // Deadline comes from LC mail, not the offer PDF — leave blank for Admin.
+    deadline: '',
     divisions,
   };
 }
@@ -303,8 +300,6 @@ export function verifyOfferParse(raw: ParsedOfferForm): VerifiedOfferForm {
   keep('min_weeks', weeksOk, String(min));
   keep('max_weeks', weeksOk, String(max));
 
-  keep('deadline', /^\d{4}-\d{2}-\d{2}$/.test(raw.deadline) && !Number.isNaN(Date.parse(raw.deadline)), raw.deadline);
-
   keep('source', raw.source === 'exchange' || raw.source === 'global' || raw.source === 'global_fcfs', raw.source);
   keep('mode', raw.mode === 'onsite' || raw.mode === 'hybrid' || raw.mode === 'remote', raw.mode);
 
@@ -325,7 +320,8 @@ export function verifyOfferParse(raw: ParsedOfferForm): VerifiedOfferForm {
   keep('stipend', moneyOk(clean(raw.stipend), 120), clean(raw.stipend).slice(0, 120));
   keep('cost_of_living', moneyOk(clean(raw.cost_of_living), 120), clean(raw.cost_of_living).slice(0, 120));
   keep('accommodation', moneyOk(clean(raw.accommodation), 200), clean(raw.accommodation).slice(0, 200));
-  keep('working_hours', moneyOk(clean(raw.working_hours), 80), clean(raw.working_hours).slice(0, 80));
+  // Never trust PDF nomination deadline — Admin fills it from LC mail.
+  keep('deadline', false, '');
 
   const divisions = divisionsForOffer({
     field: values.field ?? '',

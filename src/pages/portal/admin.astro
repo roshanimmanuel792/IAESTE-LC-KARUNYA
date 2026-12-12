@@ -243,7 +243,7 @@ if (Astro.request.method === 'POST') {
     values.stipend = get('stipend', 120);
     values.cost_of_living = get('cost_of_living', 120);
     values.accommodation = get('accommodation', 200);
-    values.working_hours = get('working_hours', 80);
+    values.working_hours = '';
     values.offer_number = values.offer_number.toUpperCase();
     values.divisions = mergeDivisions(
       encodeDivisions(form.getAll('divisions').map(String)),
