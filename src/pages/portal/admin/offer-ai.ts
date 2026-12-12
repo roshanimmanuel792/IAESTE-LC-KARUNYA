@@ -23,6 +23,9 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(binary);
 };
 
+// llama-3.1-8b-instruct is deprecated (5028); 3.2-3b still runs on free Neurons.
+const SUMMARY_MODELS = ['@cf/meta/llama-3.2-3b-instruct', '@cf/meta/llama-4-scout-17b-16e-instruct'] as const;
+
 /** Free Llama pass: rewrite job notes into a short student-facing summary (not a copy). */
 async function summarizeForStudents(
   ai: Ai,
@@ -31,33 +34,45 @@ async function summarizeForStudents(
   const notes = input.jobText.trim().slice(0, 1600);
   if (!notes && !input.company && !input.field) return '';
 
-  const out = (await ai.run('@cf/meta/llama-3.1-8b-instruct', {
+  const payload = {
     messages: [
       {
-        role: 'system',
+        role: 'system' as const,
         content:
           'You write short internship blurbs for university students on an IAESTE portal. Output ONLY 2–3 plain sentences. Paraphrase — never paste the source. No title, bullets, quotes, or marketing hype. Mention what the trainee will do and the setting when known.',
       },
       {
-        role: 'user',
+        role: 'user' as const,
         content: [
           `Country: ${input.country || 'unknown'}`,
           `Company: ${input.company || 'unknown'}`,
           `Field: ${input.field || 'unknown'}`,
           `Work environment: ${input.workkind || 'unknown'}`,
           'Source notes from the offer form (paraphrase, do not copy):',
-          notes || '(no job paragraph — invent only from company/field/country; if too little info, say the internship is with that employer in that field.)',
+          notes ||
+            '(no job paragraph — invent only from company/field/country; if too little info, say the internship is with that employer in that field.)',
         ].join('\n'),
       },
     ],
     max_tokens: 140,
-  })) as LlamaResult;
+  };
 
-  return String(out.response ?? '')
-    .replace(/^["'\s]+|["'\s]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 2000);
+  let lastErr: unknown;
+  for (const model of SUMMARY_MODELS) {
+    try {
+      const out = (await ai.run(model, payload)) as LlamaResult;
+      const text = String(out.response ?? '')
+        .replace(/^["'\s]+|["'\s]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 2000);
+      if (text.length >= 40) return text;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (lastErr) console.error('offer-ai summarize', lastErr);
+  return '';
 }
 
 /** Admin/super only: Clairic extracts fields; Llama writes the short description. Free Neurons/day. */
@@ -188,20 +203,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
   } catch (e) {
     console.error('offer-ai summarize', e);
   }
-  raw.description = summary;
+  // Prefer paraphrase; fall back to Clairic job paragraph so the field is never blank after a good extract.
+  raw.description = summary || jobText;
 
   const verified = verifyOfferParse(raw);
-  if (
-    summary &&
-    summary.length >= 40 &&
-    summary.length <= 2000 &&
-    !/\b(field of study|completed years|language required|name of company)\b/i.test(summary) &&
-    !verified.values.description
-  ) {
-    verified.values.description = summary;
-    verified.filled.push('description');
-    verified.skipped = verified.skipped.filter((k) => k !== 'description');
-  }
   verified.divisions = divisionsForOffer({
     field: verified.values.field ?? '',
     workkind: verified.values.workkind ?? '',

@@ -279,12 +279,14 @@ export function verifyOfferParse(raw: ParsedOfferForm): VerifiedOfferForm {
   keep('mode', raw.mode === 'onsite' || raw.mode === 'hybrid' || raw.mode === 'remote', raw.mode);
 
   const description = clean(raw.description);
+  const descWords = description.split(/\s+/).filter(Boolean).length;
+  // OCR job paras often start “We are looking for…”; Llama paraphrases do not.
+  const looksLikeOfferBlurb =
+    /^we are looking for/i.test(description) ||
+    (descWords >= 12 && /[a-z]{3,}/i.test(description) && !/^(offer number|deadline|field of study)\b/i.test(description));
   keep(
     'description',
-    description.length >= 40 &&
-      description.length <= 2000 &&
-      /^we are looking for/i.test(description) &&
-      !junkDesc.test(description),
+    description.length >= 40 && description.length <= 2000 && looksLikeOfferBlurb && !junkDesc.test(description),
     description,
   );
 

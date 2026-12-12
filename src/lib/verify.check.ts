@@ -488,6 +488,27 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(parseOfferDeadline('IO-Apr-2025'), '2025-04-10');
   assert.ok(verified.divisions.includes('Agriculture'));
   assert.ok(!verified.divisions.includes('Mechanical Engineering'));
+  assert.ok(
+    verified.values.description &&
+      /^we are looking for/i.test(verified.values.description),
+  );
+  const { verifyOfferParse } = await import('./offerForm.ts');
+  const paraphrased = verifyOfferParse({
+    offer_number: 'AT-2025-1002BO',
+    country: 'Austria',
+    company: 'Tree Bee',
+    field: 'Forestry',
+    workkind: 'Field work',
+    source: 'exchange',
+    mode: 'onsite',
+    min_weeks: '6',
+    max_weeks: '12',
+    description:
+      'Tree Bee in Austria offers an outdoor forestry internship focused on arboricultural grounds work with a field team.',
+    deadline: '2025-04-10',
+    divisions: [],
+  });
+  assert.ok(paraphrased.values.description && paraphrased.values.description.length >= 40);
   assert.equal(normalizeOfferNumber('AT-2025-1002B0'), 'AT-2025-1002BO');
   const noisy = trustedOfferFromText(
     'Business or Product 450 EUR Estimated Cost of Living we gre looking for a highly otisdied grondsmarn',
