@@ -39,7 +39,7 @@ const open = guides.find((g) => g.id === openId) ?? guides[0];
       </p>
     )}
     {failed && <p class="notice notice--error" role="alert">Couldn't load visa guides right now.</p>}
-    {!failed && !isMember && guides.length === 0 && <p class="notice">No published visa guides yet. Check back after CMA adds one.</p>}
+    {!failed && !isMember && guides.length === 0 && <p class="notice">No published visa guides yet. Check back after Corporate & CMA adds one.</p>}
 
     {!isMember && guides.length > 0 && (
       <div class="layout">

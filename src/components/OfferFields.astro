@@ -21,13 +21,20 @@ const val = (k: string) => (v[k] ?? '') as string;
 const selectedDivisions = new Set(parseDivisions(val('divisions')));
 ---
 
+<label class="field">
+  <span>{hasPdf ? 'Replace offer PDF (optional, max 5 MB)' : 'Offer PDF (required for autofill, max 5 MB)'}</span>
+  <input name="pdf" type="file" accept=".pdf,application/pdf" data-offer-pdf />
+</label>
+{hasPdf && <label class="check"><input type="checkbox" name="remove_pdf" value="1" /> Remove the current offer PDF</label>}
+<p class="muted note" data-offer-pdf-status>Upload the IAESTE internship offer form first — details and division tags fill in from Work kind / Field of Study.</p>
+
 <div class="row">
-  <label class="field"><span>Offer number</span><input name="offer_number" required maxlength="40" placeholder="DE-2026-1234" value={val('offer_number')} /></label>
-  <label class="field"><span>Country</span><input name="country" required maxlength="100" placeholder="Germany" value={val('country')} /></label>
+  <label class="field"><span>Offer number</span><input name="offer_number" required maxlength="40" placeholder="DE-2026-1234" value={val('offer_number')} data-offer-field="offer_number" /></label>
+  <label class="field"><span>Country</span><input name="country" required maxlength="100" placeholder="Germany" value={val('country')} data-offer-field="country" /></label>
 </div>
 <div class="row">
-  <label class="field"><span>Employer / company</span><input name="company" required maxlength="100" value={val('company')} /></label>
-  <label class="field"><span>Field of study</span><input name="field" required maxlength="100" placeholder="Mechanical Engineering" value={val('field')} /></label>
+  <label class="field"><span>Employer / company</span><input name="company" required maxlength="100" value={val('company')} data-offer-field="company" /></label>
+  <label class="field"><span>Field of study</span><input name="field" required maxlength="100" placeholder="Mechanical Engineering" value={val('field')} data-offer-field="field" /></label>
 </div>
 <div class="row">
   <label class="field">
@@ -55,32 +62,113 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
 </div>
 <p class="muted note">Draft / Scheduled = hidden (prep). Released = live until the deadline (+ grace). Closed = not accepting.</p>
 <div class="row">
-  <label class="field"><span>Min duration (weeks)</span><input name="min_weeks" type="number" min="1" max="104" required value={val('min_weeks')} /></label>
-  <label class="field"><span>Max duration (weeks)</span><input name="max_weeks" type="number" min="1" max="104" required value={val('max_weeks')} /></label>
+  <label class="field"><span>Min duration (weeks)</span><input name="min_weeks" type="number" min="1" max="104" required value={val('min_weeks')} data-offer-field="min_weeks" /></label>
+  <label class="field"><span>Max duration (weeks)</span><input name="max_weeks" type="number" min="1" max="104" required value={val('max_weeks')} data-offer-field="max_weeks" /></label>
 </div>
 <div class="row">
-  <label class="field"><span>Deadline date</span><input name="deadline" type="date" min={minDate} required value={val('deadline')} /></label>
+  <label class="field"><span>Deadline date</span><input name="deadline" type="date" min={minDate} required value={val('deadline')} data-offer-field="deadline" /></label>
   <label class="field"><span>Deadline time (India)</span><input name="deadline_time" type="time" required value={val('deadline_time') || '23:59'} /></label>
 </div>
 <p class="muted note">Once lifecycle is Released, students can apply until this deadline. Applications are still accepted for {graceHours} hours after it, then the offer stops accepting.</p>
+<input type="hidden" name="workkind" value={val('workkind')} data-offer-field="workkind" />
 <fieldset class="divisions">
-  <legend>Division tags (optional)</legend>
-  <p class="muted note">All members see every Released offer. Tags only help students filter the list. Leave blank for “untagged” (shown under All).</p>
+  <legend>Division tags</legend>
+  <p class="muted note">Filled from Field of Study and Work kind on the offer form. All members still see every Released offer — tags only help students filter.</p>
   <div class="division-grid">
     {karunyaDivisions.map((d) => (
       <label class="check">
-        <input type="checkbox" name="divisions" value={d} checked={selectedDivisions.has(d)} />
+        <input type="checkbox" name="divisions" value={d} checked={selectedDivisions.has(d)} data-offer-division={d} />
         {d}
       </label>
     ))}
   </div>
 </fieldset>
-<label class="field">
-  <span>{hasPdf ? 'Replace offer PDF (optional, max 5 MB)' : 'Offer PDF (optional, max 5 MB)'}</span>
-  <input name="pdf" type="file" accept=".pdf,application/pdf" />
-</label>
-{hasPdf && <label class="check"><input type="checkbox" name="remove_pdf" value="1" /> Remove the current offer PDF</label>}
-<label class="field"><span>Short description</span><textarea name="description" maxlength="2000" rows="4">{val('description')}</textarea></label>
+<label class="field"><span>Short description</span><textarea name="description" maxlength="2000" rows="4" data-offer-field="description">{val('description')}</textarea></label>
+
+<script>
+  import { readDoc } from '../lib/verify';
+  import { parseOfferFormText } from '../lib/offerForm';
+
+  function jpegFromPdf(bytes: Uint8Array): Uint8Array | null {
+    let start = -1;
+    for (let i = 0; i < bytes.length - 2; i++) {
+      if (bytes[i] === 0xff && bytes[i + 1] === 0xd8 && bytes[i + 2] === 0xff) {
+        start = i;
+        break;
+      }
+    }
+    if (start < 0) return null;
+    for (let i = bytes.length - 2; i > start; i--) {
+      if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) return bytes.slice(start, i + 2);
+    }
+    return null;
+  }
+
+  async function textFromPdf(bytes: Uint8Array): Promise<string> {
+    const doc = await readDoc(bytes);
+    if (doc?.text?.trim()) return doc.text;
+    const jpeg = jpegFromPdf(bytes);
+    if (!jpeg) return '';
+    const { recognize } = await import('tesseract.js');
+    const blob = new Blob([jpeg], { type: 'image/jpeg' });
+    const result = await recognize(blob, 'eng', { logger: () => {} });
+    return result.data.text ?? '';
+  }
+
+  function fill(root: HTMLElement, parsed: ReturnType<typeof parseOfferFormText>) {
+    const set = (key: string, value: string) => {
+      if (!value) return;
+      const el = root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-offer-field="${key}"]`);
+      if (el) el.value = value;
+    };
+    set('offer_number', parsed.offer_number);
+    set('country', parsed.country);
+    set('company', parsed.company);
+    set('field', parsed.field);
+    set('workkind', parsed.workkind);
+    set('min_weeks', parsed.min_weeks);
+    set('max_weeks', parsed.max_weeks);
+    set('description', parsed.description);
+    set('deadline', parsed.deadline);
+    root.querySelectorAll<HTMLInputElement>('[data-offer-division]').forEach((box) => {
+      box.checked = parsed.divisions.includes(box.value);
+    });
+  }
+
+  function bind() {
+    document.querySelectorAll<HTMLInputElement>('[data-offer-pdf]').forEach((input) => {
+      if (input.dataset.bound === '1') return;
+      input.dataset.bound = '1';
+      input.addEventListener('change', async () => {
+        const file = input.files?.[0];
+        const form = input.closest('form');
+        const status = form?.querySelector<HTMLElement>('[data-offer-pdf-status]');
+        if (!file || !form) return;
+        if (status) status.textContent = 'Reading offer form…';
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const text = await textFromPdf(bytes);
+          if (!text.trim()) {
+            if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
+            return;
+          }
+          const parsed = parseOfferFormText(text);
+          fill(form, parsed);
+          if (status) {
+            status.textContent = parsed.offer_number
+              ? `Filled from ${parsed.offer_number}${parsed.workkind ? ` · Work kind: ${parsed.workkind}` : ''}. Check and release.`
+              : 'Read the PDF — check the fields before releasing.';
+          }
+        } catch (e) {
+          console.error(e);
+          if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
+        }
+      });
+    });
+  }
+
+  document.addEventListener('astro:page-load', bind);
+</script>
 
 <style>
   .check { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }

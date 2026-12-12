@@ -1,14 +1,16 @@
 ---
+export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import Figure from '../../components/Figure.astro';
 import Button from '../../components/Button.astro';
-import { programs, type Program } from '../../data/programs';
+import { programs } from '../../data/programs';
 
-export function getStaticPaths() {
-  return programs.map((p, i) => ({ params: { slug: p.slug }, props: { p, next: programs[(i + 1) % programs.length] } }));
-}
-const { p, next } = Astro.props as { p: Program; next: Program };
+const slug = Astro.params.slug ?? '';
+const i = programs.findIndex((p) => p.slug === slug);
+if (i < 0) return Astro.rewrite('/404');
+const p = programs[i];
+const next = programs[(i + 1) % programs.length];
 ---
 
 <Layout title={p.title} description={p.summary}>

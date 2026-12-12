@@ -162,17 +162,17 @@ if (editing && Astro.request.method !== 'POST') {
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 ---
 
-<Layout title="CMA portfolio">
+<Layout title="Corporate & CMA portfolio">
   <PageIntro
     label="Portfolio"
-    title="Corporate / CMA <br />desk."
+    title="Corporate & CMA <br />desk."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container stack section-tight">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Could not load CMA data. Apply migrations through 0021 if needed.</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load Corporate & CMA data. Apply migrations through 0021 if needed.</p>}
 
     <p class="label">Mobility tracker · Outgoing nominated ({outbound.length})</p>
     {outbound.length === 0 ? (

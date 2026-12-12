@@ -36,6 +36,7 @@ import {
   validEmail,
   type ApplicationStatus,
 } from '../../lib/members';
+import { divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
 const isSuper = me.role === 'super';
@@ -269,8 +270,17 @@ if (Astro.request.method === 'POST') {
     for (const k of ['offer_number', 'country', 'field', 'company', 'min_weeks', 'max_weeks', 'deadline', 'deadline_time', 'source', 'mode', 'lifecycle'])
       values[k] = get(k, 100);
     values.description = get('description', 2000);
+    values.workkind = get('workkind', 120);
     values.offer_number = values.offer_number.toUpperCase();
-    values.divisions = encodeDivisions(form.getAll('divisions').map(String));
+    values.divisions = mergeDivisions(
+      encodeDivisions(form.getAll('divisions').map(String)),
+      divisionsForOffer({
+        field: values.field,
+        workkind: values.workkind,
+        description: values.description,
+        company: values.company,
+      }),
+    );
     // Legacy columns kept in DB; always clear so old windows cannot resurrect.
     values.release_opens_at = '';
     values.release_closes_at = '';
@@ -773,7 +783,7 @@ const zipJob = (o: Offer, list: Application[]) =>
 
   <section class="container stack section-tight" id="members" aria-labelledby="members-title">
     <p class="label" id="members-title">Members ({members.length})</p>
-    <p class="muted note">Only people on this list can open portal workspaces. Non-members with an open drive can still submit an EoI at /portal/join. Roles: member, admin, outgoing, hr, cma, incoming, faculty, super.</p>
+    <p class="muted note">Only people on this list can open portal workspaces. Non-members with an open drive can still submit an EoI at /portal/join. Roles: member, admin, outgoing, hr, Corporate & CMA (cma), incoming, faculty, super.</p>
     {memberNotice && <p class="notice notice--ok" role="status">{memberNotice}</p>}
     {memberErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{memberErrors.map((e) => <li>{e}</li>)}</ul></div>}
 

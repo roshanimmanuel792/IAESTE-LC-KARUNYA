@@ -137,14 +137,6 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
     border: 1px solid var(--line); border-radius: var(--r-md);
     box-shadow: 0 16px 36px rgb(15 15 14 / 0.1);
     max-height: min(68vh, 28rem); overflow: auto;
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
-  }
-  .notify-panel::-webkit-scrollbar { width: 6px; }
-  .notify-panel::-webkit-scrollbar-track { background: transparent; }
-  .notify-panel::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--muted) 45%, transparent);
-    border-radius: var(--r-pill);
   }
   .notify-head {
     position: sticky; top: 0; z-index: 1;

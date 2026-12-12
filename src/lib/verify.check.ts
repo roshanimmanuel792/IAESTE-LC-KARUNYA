@@ -64,6 +64,8 @@ import {
   galleryCategories,
   checkEoi,
   workspaceTiles,
+  portfolioLabel,
+  portfolios,
   parseApplicationStatus,
   parseDivisions,
   parseHostStage,
@@ -123,6 +125,8 @@ assert.equal(home('itda'), '/portal/itda');
 assert.equal(canAccess('itda', 'itda'), true);
 assert.equal(canAccess('member', 'itda'), false);
 assert.equal(canAccess('admin', 'itda'), false);
+assert.deepEqual([...portfolios], ['president', 'hr', 'admin', 'incoming', 'outgoing', 'pr', 'cma', 'finance', 'itda']);
+assert.equal(portfolioLabel('cma'), 'Corporate & CMA');
 assert.equal(parseItdaTemplateStatus('pending'), 'pending');
 assert.equal(parseItdaTemplateStatus('completed'), 'completed');
 assert.equal(parseItdaTemplateStatus('done'), null);
@@ -452,4 +456,23 @@ assert.ok(pulErrors.some((e) => e.includes('Offer Number')));
 assert.ok(!pulErrors.some((e) => e.includes('signatures')));
 
 assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
+
+{
+  const { parseOfferFormText, parseOfferDeadline, divisionsForOffer } = await import('./offerForm.ts');
+  const sample =
+    'INTERNSHIP OFFER AT-2025-1002BO IAESTE Vienna, Austria Name of Company Tree Bee General Discipline Forestry Field of Study Completed Years of Study Working Environment: Field work Working Hours / Week: 39.0 We are looking for a highly motivated groundsman joining our team in aboricultural work. Our iob is outdoors in nature. ADDITIONAL INFORMATION Deadline for Nomination - IO-Apr-2025 On Behalf of Receiving Country - IAESTE Austria 6-12 weeks';
+  const parsed = parseOfferFormText(sample);
+  assert.equal(parsed.offer_number, 'AT-2025-1002BO');
+  assert.equal(parsed.country, 'Austria');
+  assert.equal(parsed.company, 'Tree Bee');
+  assert.equal(parsed.field, 'Forestry');
+  assert.equal(parsed.workkind, 'Field work');
+  assert.equal(parsed.min_weeks, '6');
+  assert.equal(parsed.max_weeks, '12');
+  assert.equal(parsed.deadline, '2025-04-10');
+  assert.equal(parseOfferDeadline('IO-Apr-2025'), '2025-04-10');
+  assert.ok(parsed.divisions.includes('Agriculture'));
+  assert.ok(divisionsForOffer({ field: 'Computer Science', workkind: 'software lab' }).includes('Computer Science and Engineering'));
+}
+
 console.log('verify: all checks passed');

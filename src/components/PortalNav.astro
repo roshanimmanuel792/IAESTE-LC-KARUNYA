@@ -1,19 +1,8 @@
 ---
-import { canAccess, portfolios } from '../lib/auth';
+import { canAccess, portfolios, portfolioLabel } from '../lib/auth';
 
 const member = Astro.locals.member!;
 const isMember = member.role === 'member';
-const titles = {
-  admin: 'Admin',
-  outgoing: 'Outgoing',
-  hr: 'HR',
-  cma: 'CMA',
-  incoming: 'Incoming',
-  president: 'President',
-  pr: 'PR',
-  finance: 'Finance',
-  itda: 'ITDA',
-} as const;
 const desks = portfolios.filter((p) => canAccess(member.role, p));
 const showFaculty = canAccess(member.role, 'faculty');
 const path = Astro.url.pathname.replace(/\/$/, '');
@@ -43,7 +32,7 @@ const cur = (href: string) => (path === href || (href !== '/portal' && path.star
     <div class="group">
       <span class="tag">Desks</span>
       <ul>
-        {desks.map((p) => <li><a class="link" href={`/portal/${p}`} aria-current={cur(`/portal/${p}`)}>{titles[p]}</a></li>)}
+        {desks.map((p) => <li><a class="link" href={`/portal/${p}`} aria-current={cur(`/portal/${p}`)}>{portfolioLabel(p)}</a></li>)}
       </ul>
     </div>
   )}

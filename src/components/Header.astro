@@ -56,12 +56,15 @@ const menuLinks = hideGetInvolved ? nav : [...nav, cta];
 
   async function syncGetInvolved() {
     try {
-      const res = await fetch('/portal/me', { credentials: 'same-origin' });
+      const res = await fetch('/portal/me', { credentials: 'same-origin', cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as { role: string | null };
       const core = !!data.role && data.role !== 'member';
+      document.documentElement.toggleAttribute('data-core', core);
       document.querySelectorAll<HTMLElement>('[data-get-involved]').forEach((el) => {
         el.hidden = core;
+        if (core) el.setAttribute('aria-hidden', 'true');
+        else el.removeAttribute('aria-hidden');
       });
     } catch {
       /* stay with SSR default */

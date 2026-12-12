@@ -1,15 +1,15 @@
 // Pure rules for who may sign in and where they go. No Cloudflare imports, so `npm run check:verify` can test it.
 
 export const domain = 'karunya.edu.in';
-/** LC portfolio desks (Faculty is a separate faculty login, not an LC portfolio). */
+/** LC portfolio desks (Faculty is a separate faculty login, not an LC portfolio). Display order. */
 export const portfolios = [
-  'outgoing',
+  'president',
   'hr',
   'admin',
-  'cma',
   'incoming',
-  'president',
+  'outgoing',
   'pr',
+  'cma',
   'finance',
   'itda',
 ] as const;
@@ -34,7 +34,7 @@ export const roles: Role[] = [
 ];
 export type Member = { email: string; name: string; register_number: string; role: Role; division: string; created_at: string };
 
-/** Admin also opens Outgoing / CMA / Incoming; Super opens everything. Faculty is only its own desk. */
+/** Admin also opens Outgoing / Corporate & CMA / Incoming; Super opens everything. Faculty is only its own desk. */
 export const canAccess = (role: Role | null | undefined, p: Desk) =>
   role === 'super' ||
   role === p ||
@@ -81,7 +81,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
       { title: 'Faculty campaigns', href: '/portal/incoming/campaigns' },
     ],
     faculty: [{ title: 'Faculty', href: '/portal/faculty' }],
-    cma: [{ title: 'CMA', href: '/portal/cma' }],
+    cma: [{ title: 'Corporate & CMA', href: '/portal/cma' }],
     hr: [{ title: 'HR', href: '/portal/hr' }],
     president: [{ title: 'President', href: '/portal/president' }],
     pr: [{ title: 'Public Relations', href: '/portal/pr' }],
@@ -764,18 +764,18 @@ export const parsePreferenceStatus = (raw: string | null | undefined): Preferenc
   preferenceStatuses.includes(raw as PreferenceStatus) ? (raw as PreferenceStatus) : null;
 export const preferenceStatusLabel = (s: PreferenceStatus) => (s === 'assigned' ? 'Assigned' : 'Submitted');
 
-/** Assignable desks from preference form (excludes member/super). */
+/** Assignable desks from preference form (excludes member/super). Same order as desks nav. */
 export const assignablePortfolios = [
-  'admin',
-  'outgoing',
-  'hr',
-  'cma',
-  'incoming',
   'president',
+  'hr',
+  'admin',
+  'incoming',
+  'outgoing',
   'pr',
+  'cma',
   'finance',
-  'faculty',
   'itda',
+  'faculty',
 ] as const;
 export type AssignablePortfolio = (typeof assignablePortfolios)[number];
 export const parseAssignablePortfolio = (raw: string | null | undefined): AssignablePortfolio | null =>
@@ -785,12 +785,26 @@ export const assignablePortfolioLabel = (p: AssignablePortfolio) =>
     admin: 'Admin',
     outgoing: 'Outgoing',
     hr: 'HR',
-    cma: 'CMA',
+    cma: 'Corporate & CMA',
     incoming: 'Incoming',
     president: 'President',
     pr: 'PR',
     finance: 'Finance',
     faculty: 'Faculty',
+    itda: 'ITDA',
+  })[p];
+
+/** Display name for an LC portfolio desk. */
+export const portfolioLabel = (p: Portfolio) =>
+  ({
+    president: 'President',
+    hr: 'HR',
+    admin: 'Admin',
+    incoming: 'Incoming',
+    outgoing: 'Outgoing',
+    pr: 'PR',
+    cma: 'Corporate & CMA',
+    finance: 'Finance',
     itda: 'ITDA',
   })[p];
 
@@ -807,13 +821,13 @@ export const workspaceTiles = [
   { id: 'portal', title: 'Member portal', href: '/portal', roles: null },
   { id: 'next-steps', title: 'My Next Steps', href: '/portal/next-steps', roles: null },
   { id: 'visa', title: 'Visa guidance', href: '/portal/visa', roles: null },
-  { id: 'admin', title: 'Admin', href: '/portal/admin', portfolio: 'admin' as const },
-  { id: 'outgoing', title: 'Outgoing', href: '/portal/outgoing', portfolio: 'outgoing' as const },
-  { id: 'incoming', title: 'Incoming', href: '/portal/incoming', portfolio: 'incoming' as const },
-  { id: 'cma', title: 'CMA', href: '/portal/cma', portfolio: 'cma' as const },
-  { id: 'hr', title: 'HR', href: '/portal/hr', portfolio: 'hr' as const },
   { id: 'president', title: 'President', href: '/portal/president', portfolio: 'president' as const },
+  { id: 'hr', title: 'HR', href: '/portal/hr', portfolio: 'hr' as const },
+  { id: 'admin', title: 'Admin', href: '/portal/admin', portfolio: 'admin' as const },
+  { id: 'incoming', title: 'Incoming', href: '/portal/incoming', portfolio: 'incoming' as const },
+  { id: 'outgoing', title: 'Outgoing', href: '/portal/outgoing', portfolio: 'outgoing' as const },
   { id: 'pr', title: 'Public Relations', href: '/portal/pr', portfolio: 'pr' as const },
+  { id: 'cma', title: 'Corporate & CMA', href: '/portal/cma', portfolio: 'cma' as const },
   { id: 'finance', title: 'Finance', href: '/portal/finance', portfolio: 'finance' as const },
   { id: 'itda', title: 'ITDA', href: '/portal/itda', portfolio: 'itda' as const },
   { id: 'outbox', title: 'Email outbox', href: '/portal/admin/outbox', portfolio: 'admin' as const },
