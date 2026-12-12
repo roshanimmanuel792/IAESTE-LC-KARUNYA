@@ -4,6 +4,7 @@
 interface __BaseEnv_Env {
 	FILES: KVNamespace;
 	DB: D1Database;
+	AI: Ai;
 	PORTAL_SECRET: string;
 	PORTAL_PW_SUPER: string;
 	PORTAL_PW_OUTGOING: string;

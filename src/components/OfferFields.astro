@@ -26,7 +26,7 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
   <input name="pdf" type="file" accept=".pdf,application/pdf" data-offer-pdf />
 </label>
 {hasPdf && <label class="check"><input type="checkbox" name="remove_pdf" value="1" /> Remove the current offer PDF</label>}
-<p class="muted note" data-offer-pdf-status>Upload the IAESTE internship offer form first — details and division tags fill in from Work kind / Field of Study.</p>
+<p class="muted note" data-offer-pdf-status>Upload the IAESTE internship offer form first — free Workers AI reads the PDF (OCR + short description), then verified fields are filled. Falls back to on-device OCR if AI is unavailable.</p>
 
 <div class="row">
   <label class="field"><span>Offer number</span><input name="offer_number" required maxlength="40" placeholder="DE-2026-1234" value={val('offer_number')} data-offer-field="offer_number" /></label>
@@ -140,6 +140,31 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
     }
   }
 
+  type AiPayload = {
+    ok?: boolean;
+    values?: Record<string, string>;
+    divisions?: string[];
+    filled?: string[];
+    warnings?: string[];
+  };
+
+  async function fromWorkersAi(file: File): Promise<ReturnType<typeof trustedOfferFromText> | null> {
+    const body = new FormData();
+    body.set('pdf', file);
+    body.set('filename', file.name);
+    const res = await fetch('/portal/admin/offer-ai', { method: 'POST', credentials: 'same-origin', body });
+    if (!res.ok) return null;
+    const data = (await res.json()) as AiPayload;
+    if (!data.ok || !data.values) return null;
+    return {
+      values: data.values,
+      divisions: data.divisions ?? [],
+      filled: data.filled ?? Object.keys(data.values),
+      skipped: [],
+      warnings: data.warnings ?? [],
+    };
+  }
+
   function bind() {
     document.querySelectorAll<HTMLInputElement>('[data-offer-pdf]').forEach((input) => {
       if (input.dataset.bound === '1') return;
@@ -149,19 +174,25 @@ const selectedDivisions = new Set(parseDivisions(val('divisions')));
         const form = input.closest('form');
         const status = form?.querySelector<HTMLElement>('[data-offer-pdf-status]');
         if (!file || !form) return;
-        if (status) status.textContent = 'Reading offer form…';
+        if (status) status.textContent = 'Reading offer form with free Workers AI…';
         try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const text = await textFromPdf(bytes);
-          if (!text.trim()) {
-            if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
-            return;
+          let verified = await fromWorkersAi(file);
+          let via = 'Workers AI';
+          if (!verified || verified.filled.length < 2) {
+            if (status) status.textContent = 'AI unavailable or sparse — trying on-device OCR…';
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const text = await textFromPdf(bytes);
+            if (!text.trim()) {
+              if (status) status.textContent = 'Could not read that PDF. Fill the fields manually.';
+              return;
+            }
+            verified = trustedOfferFromText(text, { filename: file.name });
+            via = 'on-device OCR';
           }
-          const verified = trustedOfferFromText(text, { filename: file.name });
           fillTrusted(form, verified);
           if (status) {
             const bits = [
-              verified.filled.length ? `Filled ${verified.filled.length} verified field${verified.filled.length === 1 ? '' : 's'}` : 'No trusted fields found',
+              verified.filled.length ? `Filled ${verified.filled.length} verified field${verified.filled.length === 1 ? '' : 's'} (${via})` : 'No trusted fields found',
               verified.values.offer_number ? verified.values.offer_number : '',
               verified.values.workkind ? `Work kind: ${verified.values.workkind}` : '',
               verified.warnings[0] ?? '',
