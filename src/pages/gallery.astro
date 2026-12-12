@@ -50,14 +50,16 @@ const reels = categories
   .map((name, i) => {
     const items = shots.filter((p) => p.category === name);
     const years = [...new Set(items.map((p) => p.year))].sort();
+    const cover = items.length ? items[Math.floor(Math.random() * items.length)] : null;
     return {
       name,
       items,
+      cover,
       no: String(i + 1).padStart(2, '0'),
       years: years.length > 1 ? `${years[0]}–${years.at(-1)}` : years[0] || '—',
     };
   })
-  .filter((r) => r.items.length > 0);
+  .filter((r) => r.items.length > 0 && r.cover);
 
 const widths = [640, 1024, 1400];
 const sizes = '(min-width: 64rem) 45vw, 90vw';
@@ -80,10 +82,10 @@ const SLICES = 16;
                   <span class="slice" style={`--s:${s}`} aria-hidden="true">
                     <span class="strip">
                       <span class="frame">
-                        {r.items[0].kind === 'static' ? (
-                          <Image src={r.items[0].src as ImageMetadata} alt="" {widths} {sizes} loading="eager" draggable="false" />
+                        {r.cover!.kind === 'static' ? (
+                          <Image src={r.cover!.src as ImageMetadata} alt="" {widths} {sizes} loading="eager" draggable="false" />
                         ) : (
-                          <img src={r.items[0].src as string} alt="" loading="eager" draggable="false" />
+                          <img src={r.cover!.src as string} alt="" loading="eager" draggable="false" />
                         )}
                       </span>
                       <span class="code">KARUNYA 400 · {r.no}A</span>

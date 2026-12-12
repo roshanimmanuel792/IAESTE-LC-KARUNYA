@@ -132,6 +132,8 @@ assert.ok(nextStepsFor('itda').some((s) => s.href === '/portal/itda'));
 assert.ok(workspaceTiles.some((t) => t.id === 'itda' && t.href === '/portal/itda'));
 assert.ok(!nextStepsFor('member').some((s) => s.href === '/portal/workspace'));
 assert.ok(!nextStepsFor('member').some((s) => s.href === '/portal/notifications'));
+assert.ok(!nextStepsFor('admin').some((s) => s.href === '/portal/notifications'));
+assert.ok(!workspaceTiles.some((t) => t.id === 'notifications'));
 assert.ok(nextStepsFor('member').some((s) => s.href === '/portal'));
 assert.ok(nextStepsFor('member').some((s) => s.title === 'Visa guidance' && !!s.note));
 assert.equal(canAccess('cma', 'cma'), true);

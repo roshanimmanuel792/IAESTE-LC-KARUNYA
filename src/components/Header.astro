@@ -23,7 +23,7 @@ const menuLinks = hideGetInvolved ? nav : [...nav, cta];
       </ul>
     </nav>
 
-    {member?.role === 'member' && <NotificationTray />}
+    {member && <NotificationTray />}
 
     {!hideGetInvolved && (
       <a class="btn cta" href={cta.href} aria-current={current(cta.href)} data-magnetic data-get-involved>

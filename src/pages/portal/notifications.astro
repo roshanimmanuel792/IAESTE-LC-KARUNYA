@@ -1,17 +1,9 @@
 ---
 export const prerender = false;
-import Layout from '../../layouts/Layout.astro';
-import PageIntro from '../../components/PageIntro.astro';
-import PortalNav from '../../components/PortalNav.astro';
 import { safeNext } from '../../lib/auth';
-import { db, type NotificationRow } from '../../lib/db';
+import { db } from '../../lib/db';
 
 const member = Astro.locals.member!;
-const isMember = member.role === 'member';
-const messages: Record<string, string> = {
-  read: 'Marked as read.',
-  cleared: 'Notification removed.',
-};
 
 const withNotify = (path: string) => {
   const url = new URL(path, 'https://local.invalid');
@@ -29,95 +21,17 @@ if (Astro.request.method === 'POST') {
       .prepare(`UPDATE notifications SET read = 1 WHERE id = ? AND email = ?`)
       .bind(id, member.email)
       .run();
-    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=read');
+    return Astro.redirect(withNotify(back));
   }
   if (intent === 'read-all') {
     await db().prepare(`UPDATE notifications SET read = 1 WHERE email = ? AND read = 0`).bind(member.email).run();
-    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=read');
+    return Astro.redirect(withNotify(back));
   }
   if (intent === 'clear' && id) {
     await db().prepare(`DELETE FROM notifications WHERE id = ? AND email = ?`).bind(id, member.email).run();
-    return Astro.redirect(isMember ? withNotify(back) : '/portal/notifications?msg=cleared');
+    return Astro.redirect(withNotify(back));
   }
 }
 
-if (isMember && Astro.request.method === 'GET') {
-  return Astro.redirect('/portal?notify=1');
-}
-
-let rows: NotificationRow[] = [];
-let failed = false;
-try {
-  const { results } = await db()
-    .prepare(`SELECT * FROM notifications WHERE email = ? ORDER BY created_at DESC LIMIT 100`)
-    .bind(member.email)
-    .all<NotificationRow>();
-  rows = results;
-} catch (e) {
-  console.error(e);
-  failed = true;
-}
-const unread = rows.filter((r) => r.read !== 1).length;
-const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+return Astro.redirect('/portal?notify=1');
 ---
-
-<Layout title="Notifications">
-  <PageIntro label="Portal" title="Your <br />notifications.">
-    <PortalNav />
-  </PageIntro>
-
-  <section class="container section-tight stack">
-    {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Couldn’t load notifications. Apply migration 0019 if needed.</p>}
-
-    <div class="toolbar">
-      <p class="label">Inbox ({rows.length}{unread ? ` · ${unread} unread` : ''})</p>
-      {unread > 0 && (
-        <form method="post">
-          <input type="hidden" name="intent" value="read-all" />
-          <button class="link" type="submit">Mark all read</button>
-        </form>
-      )}
-    </div>
-
-    {rows.length === 0 && !failed ? (
-      <p class="notice">No notifications yet.</p>
-    ) : (
-      <ul class="rows list">
-        {rows.map((n) => (
-          <li class:list={['row', n.read !== 1 && 'unread']}>
-            <span class="what">
-              <strong>{n.title}</strong>
-              {n.body && <><br /><span class="muted">{n.body}</span></>}
-              <br />
-              <span class="muted">{n.created_at.replace('T', ' ').replace('Z', ' UTC')}</span>
-              {n.href && <> · <a class="link" href={n.href}>Open</a></>}
-            </span>
-            <span class="actions">
-              {n.read !== 1 && (
-                <form method="post">
-                  <input type="hidden" name="intent" value="read" />
-                  <input type="hidden" name="id" value={n.id} />
-                  <button class="link" type="submit">Mark read</button>
-                </form>
-              )}
-              <form method="post">
-                <input type="hidden" name="intent" value="clear" />
-                <input type="hidden" name="id" value={n.id} />
-                <button class="link muted" type="submit">Remove</button>
-              </form>
-            </span>
-          </li>
-        ))}
-      </ul>
-    )}
-  </section>
-</Layout>
-
-<style>
-  .stack { display: flex; flex-direction: column; gap: var(--s-5); }
-  .toolbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-4); }
-  .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
-  .unread { font-weight: 500; }
-  button.link, .actions button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; }
-</style>

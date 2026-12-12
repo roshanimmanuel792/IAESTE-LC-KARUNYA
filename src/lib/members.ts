@@ -69,10 +69,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
       },
     ];
   }
-  const common: NextStep[] = [
-    { title: 'Notifications', href: '/portal/notifications' },
-    { title: 'Workspace', href: '/portal/workspace' },
-  ];
+  const common: NextStep[] = [{ title: 'Workspace', href: '/portal/workspace' }];
   const byRole: Partial<Record<Role, NextStep[]>> = {
     admin: [
       { title: 'Admin', href: '/portal/admin' },
@@ -809,7 +806,6 @@ export const parseOutboxStatus = (raw: string | null | undefined): OutboxStatus 
 export const workspaceTiles = [
   { id: 'portal', title: 'Member portal', href: '/portal', roles: null },
   { id: 'next-steps', title: 'My Next Steps', href: '/portal/next-steps', roles: null },
-  { id: 'notifications', title: 'Notifications', href: '/portal/notifications', roles: null },
   { id: 'visa', title: 'Visa guidance', href: '/portal/visa', roles: null },
   { id: 'admin', title: 'Admin', href: '/portal/admin', portfolio: 'admin' as const },
   { id: 'outgoing', title: 'Outgoing', href: '/portal/outgoing', portfolio: 'outgoing' as const },

@@ -27,7 +27,6 @@ const general = isMember
       ['/portal', 'Home'],
       ['/portal/workspace', 'Workspace'],
       ['/portal/next-steps', 'Next Steps'],
-      ['/portal/notifications', 'Notifications'],
       ['/portal/visa', 'Visa guidance'],
     ] as const);
 const cur = (href: string) => (path === href || (href !== '/portal' && path.startsWith(`${href}/`)) ? 'page' : undefined);
@@ -63,7 +62,7 @@ const cur = (href: string) => (path === href || (href !== '/portal' && path.star
 </nav>
 
 <style>
-  .portal-nav { display: grid; gap: var(--s-3); font-size: var(--fs-sm); max-width: 60rem; }
+  .portal-nav { display: grid; gap: var(--s-3); font-size: var(--fs-sm); }
   .group { display: grid; grid-template-columns: 5rem 1fr; align-items: baseline; gap: var(--s-3); }
   .tag { font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
   ul { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); list-style: none; margin: 0; padding: 0; }

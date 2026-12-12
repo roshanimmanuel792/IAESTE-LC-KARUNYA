@@ -23,7 +23,7 @@ import ev2 from '../assets/events/WhatsApp Image 2026-10-22 at 22.36.36.jpeg';
 
 // Coded photos (below) still ship with the site. PR can also upload to the same films
 // via /portal/pr (no code) — those merge into /gallery at runtime (migration 0020).
-// The first photo of each category (static first, then CMS) is that film's cover.
+// Cover per film is picked at random on each /gallery load (see gallery.astro).
 export const categories = ['Outgoing', 'Incoming', 'Events', 'Culture'] as const;
 export type Category = (typeof categories)[number];
 
