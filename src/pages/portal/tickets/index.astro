@@ -1,0 +1,207 @@
+---
+export const prerender = false;
+import Layout from '../../../layouts/Layout.astro';
+import PageIntro from '../../../components/PageIntro.astro';
+import PortalNav from '../../../components/PortalNav.astro';
+import { db, writeAudit, type Ticket } from '../../../lib/db';
+import {
+  canViewTickets,
+  parseTicketKind,
+  parseTicketStatus,
+  portfolioLabel,
+  portfolios,
+  ticketStatusLabel,
+  type Portfolio,
+  type TicketKind,
+} from '../../../lib/members';
+
+const me = Astro.locals.member!;
+const kindParam = parseTicketKind(Astro.url.searchParams.get('kind'));
+const kind: TicketKind | null =
+  kindParam && canViewTickets(me.role, kindParam)
+    ? kindParam
+    : canViewTickets(me.role, 'desk')
+      ? 'desk'
+      : canViewTickets(me.role, 'student')
+        ? 'student'
+        : null;
+
+if (!kind) return new Response('Not found', { status: 404 });
+
+const errors: string[] = [];
+const messages: Record<string, string> = { done: 'Ticket marked done.', reopened: 'Ticket reopened.' };
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const id = String(form.get('id') ?? '').trim().slice(0, 36);
+  const status = parseTicketStatus(String(form.get('status') ?? ''));
+  if (!id || !status) errors.push('Invalid update.');
+  else {
+    const row = await db().prepare('SELECT * FROM tickets WHERE id = ?').bind(id).first<Ticket>();
+    if (!row || !canViewTickets(me.role, parseTicketKind(row.kind) ?? 'desk')) errors.push('Ticket not found.');
+    else {
+      await db()
+        .prepare(
+          `UPDATE tickets SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'),
+             closed_at = CASE WHEN ? = 'done' THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE '' END,
+             closed_by = CASE WHEN ? = 'done' THEN ? ELSE '' END
+           WHERE id = ?`,
+        )
+        .bind(status, status, status, me.email, id)
+        .run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: status === 'done' ? 'ticket_done' : 'ticket_reopened',
+        entity: id,
+        detail: row.subject.slice(0, 120),
+        ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
+      });
+      return Astro.redirect(`/portal/tickets?kind=${row.kind}&msg=${status === 'done' ? 'done' : 'reopened'}#t-${id}`);
+    }
+  }
+}
+
+const statusRaw = Astro.url.searchParams.get('status');
+const statusFilter = statusRaw === 'all' ? 'all' : parseTicketStatus(statusRaw) ?? 'open';
+const student = (Astro.url.searchParams.get('student') ?? '').trim().toLowerCase().slice(0, 200);
+const q = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 80);
+
+let tickets: Ticket[] = [];
+let failed = false;
+try {
+  const { results } = await db()
+    .prepare(
+      `SELECT * FROM tickets WHERE kind = ?
+       ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC
+       LIMIT 500`,
+    )
+    .bind(kind)
+    .all<Ticket>();
+  tickets = results ?? [];
+} catch (e) {
+  console.error(e);
+  failed = true;
+}
+
+const filtered = tickets.filter((t) => {
+  if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+  if (kind === 'student' && student && t.from_email !== student) return false;
+  if (q) {
+    const hay = `${t.subject} ${t.body} ${t.from_name} ${t.from_email}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+});
+
+const students = kind === 'student'
+  ? [...new Map(tickets.map((t) => [t.from_email, t.from_name])).entries()].sort((a, b) => a[1].localeCompare(b[1]))
+  : [];
+
+const roleLabel = (r: string) => (portfolios.includes(r as Portfolio) ? portfolioLabel(r as Portfolio) : r);
+const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+---
+
+<Layout title={kind === 'student' ? 'Student tickets' : 'Desk tickets'}>
+  <PageIntro
+    label="Tickets"
+    title={kind === 'student' ? 'Student <br />tickets.' : 'Desk <br />tickets.'}
+  >
+    <PortalNav />
+  </PageIntro>
+
+  <section class="container section-tight stack">
+    {msg && <p class="notice notice--ok" role="status">{msg}</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load tickets. Apply migration 0026.</p>}
+    {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+
+    {(canViewTickets(me.role, 'desk') && canViewTickets(me.role, 'student')) && (
+      <p class="sort-links muted">
+        <a class="link" href="/portal/tickets?kind=desk" aria-current={kind === 'desk' ? 'page' : undefined}>Desk → IT-DA</a>
+        <span aria-hidden="true">·</span>
+        <a class="link" href="/portal/tickets?kind=student" aria-current={kind === 'student' ? 'page' : undefined}>Student → Admin</a>
+      </p>
+    )}
+
+    <form class="filters" method="get">
+      <input type="hidden" name="kind" value={kind} />
+      <label class="field"><span>Search</span><input name="q" value={q} placeholder="Subject, body, name" /></label>
+      <label class="field">
+        <span>Status</span>
+        <select name="status">
+          <option value="open" selected={statusFilter === 'open'}>Open</option>
+          <option value="done" selected={statusFilter === 'done'}>Done</option>
+          <option value="all" selected={statusFilter === 'all'}>All</option>
+        </select>
+      </label>
+      {kind === 'student' && (
+        <label class="field">
+          <span>Student</span>
+          <select name="student">
+            <option value="">All</option>
+            {students.map(([email, name]) => (
+              <option value={email} selected={student === email}>{name} · {email}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div class="send"><button class="btn" type="submit">Apply</button></div>
+    </form>
+
+    <p class="label">{filtered.length} ticket{filtered.length === 1 ? '' : 's'}</p>
+    {filtered.length === 0 ? (
+      <p class="muted">No tickets match.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>From</th>
+              <th>Subject</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((t) => (
+              <tr id={`t-${t.id}`}>
+                <td class="muted">{t.created_at.slice(0, 10)}</td>
+                <td>
+                  <strong>{t.from_name}</strong>
+                  <br /><span class="muted">{t.from_email}{t.from_role ? ` · ${roleLabel(t.from_role)}` : ''}</span>
+                </td>
+                <td>
+                  <strong>{t.subject}</strong>
+                  <p class="body muted">{t.body}</p>
+                </td>
+                <td>{ticketStatusLabel(parseTicketStatus(t.status) ?? 'open')}</td>
+                <td>
+                  <form method="post">
+                    <input type="hidden" name="id" value={t.id} />
+                    <input type="hidden" name="status" value={t.status === 'open' ? 'done' : 'open'} />
+                    <button class="link" type="submit">{t.status === 'open' ? 'Mark done' : 'Reopen'}</button>
+                  </form>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</Layout>
+
+<style>
+  .stack { display: flex; flex-direction: column; gap: var(--s-5); }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: end; }
+  .filters .field { min-width: 10rem; }
+  .filters .send { display: flex; gap: var(--s-3); align-items: center; }
+  .sort-links { display: flex; flex-wrap: wrap; gap: 0.35rem 0.55rem; font-size: var(--fs-sm); }
+  .sort-links a[aria-current='page'] { font-weight: 600; text-decoration: underline; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  th, td { text-align: left; padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 500; color: var(--muted); }
+  .body { white-space: pre-wrap; margin: 0.35rem 0 0; max-width: 36rem; }
+</style>

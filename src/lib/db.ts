@@ -276,6 +276,21 @@ export type IncomingAttendance = {
   created_at: string;
 };
 
+export type Ticket = {
+  id: string;
+  kind: string;
+  subject: string;
+  body: string;
+  status: string;
+  from_email: string;
+  from_name: string;
+  from_role: string;
+  created_at: string;
+  updated_at: string;
+  closed_at: string;
+  closed_by: string;
+};
+
 export const db = () => env.DB;
 export const files = () => env.FILES;
 

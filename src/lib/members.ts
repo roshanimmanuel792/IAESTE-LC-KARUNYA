@@ -43,13 +43,8 @@ export type Member = {
   created_at: string;
 };
 
-/** Admin also opens Outgoing / Corporate & CMA / Incoming; Super opens everything. Faculty is only its own desk. */
-export const canAccess = (role: Role | null | undefined, p: Desk) =>
-  role === 'super' ||
-  role === p ||
-  (p === 'outgoing' && role === 'admin') ||
-  (p === 'cma' && role === 'admin') ||
-  (p === 'incoming' && role === 'admin');
+/** Each desk only its own; Super opens everything. Faculty is only its own desk. */
+export const canAccess = (role: Role | null | undefined, p: Desk) => role === 'super' || role === p;
 
 const portfolioHomes: Role[] = ['admin', 'outgoing', 'hr', 'cma', 'incoming', 'faculty', 'president', 'pr', 'finance', 'itda'];
 
@@ -79,6 +74,29 @@ export function canEditMemberRole(actor: Role, target: Role, next?: Role | 'remo
 /** LC portfolio heads on the HR directory (not members, super, or faculty). */
 export const isCoordinatorRole = (role: Role | null | undefined) =>
   !!role && (portfolios as readonly string[]).includes(role);
+
+export const ticketKinds = ['desk', 'student'] as const;
+export type TicketKind = (typeof ticketKinds)[number];
+export const ticketStatuses = ['open', 'done'] as const;
+export type TicketStatus = (typeof ticketStatuses)[number];
+export const parseTicketKind = (raw: string | null | undefined): TicketKind | null =>
+  ticketKinds.includes(raw as TicketKind) ? (raw as TicketKind) : null;
+export const parseTicketStatus = (raw: string | null | undefined): TicketStatus | null =>
+  ticketStatuses.includes(raw as TicketStatus) ? (raw as TicketStatus) : null;
+export const ticketStatusLabel = (s: TicketStatus) => (s === 'done' ? 'Done' : 'Open');
+
+/** Desk feature/bug tickets → IT-DA (+ President). Student offer doubts → Admin (+ President). */
+export const canViewTickets = (role: Role | null | undefined, kind: TicketKind) =>
+  role === 'super' ||
+  role === 'president' ||
+  (kind === 'desk' && role === 'itda') ||
+  (kind === 'student' && role === 'admin');
+
+/** Who may open the floating submit widget. IT-DA receives desk tickets; they don't file them. */
+export const ticketSubmitKind = (role: Role | null | undefined): TicketKind | null => {
+  if (!role || role === 'super' || role === 'itda') return null;
+  return role === 'member' ? 'student' : 'desk';
+};
 
 export type NextStep = { title: string; href?: string; note?: string };
 

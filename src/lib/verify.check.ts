@@ -69,12 +69,14 @@ import {
   assignablePortfolios,
   assignableRolesFor,
   canEditMemberRole,
+  canViewTickets,
   canonicalDivision,
   cohortOf,
   isCoordinatorRole,
   parseAssignablePortfolio,
   portfolioLabel,
   portfolios,
+  ticketSubmitKind,
   parseApplicationStatus,
   parseDivisions,
   parseHostStage,
@@ -168,7 +170,8 @@ assert.ok(nextStepsFor('member').some((s) => s.title === 'Visa guidance' && !!s.
 assert.equal(canAccess('cma', 'cma'), true);
 assert.equal(canAccess('member', 'cma'), false);
 assert.equal(canAccess('incoming', 'incoming'), true);
-assert.equal(canAccess('admin', 'incoming'), true);
+assert.equal(canAccess('admin', 'incoming'), false);
+assert.equal(canAccess('admin', 'admin'), true);
 assert.equal(canAccess('member', 'incoming'), false);
 assert.equal(canAccess('faculty', 'faculty'), true);
 assert.equal(canAccess('faculty', 'incoming'), false);
@@ -377,7 +380,7 @@ assert.equal(parseInternshipStage('completed'), 'completed');
 assert.equal(internshipStageLabel('arrival_pending'), 'Arrival pending');
 assert.equal(internshipStages.length, 4);
 assert.equal(normalizeCountry('  Germany  '), 'Germany');
-assert.equal(canAccess('admin', 'outgoing'), true);
+assert.equal(canAccess('admin', 'outgoing'), false);
 assert.equal(canAccess('outgoing', 'outgoing'), true);
 assert.equal(canAccess('hr', 'outgoing'), false);
 
@@ -603,5 +606,15 @@ assert.equal(canEditMemberRole('itda', 'member', 'hr'), true);
 assert.equal(canEditMemberRole('president', 'member', 'itda'), true);
 assert.equal(canEditMemberRole('president', 'super', 'member'), false);
 assert.equal(canEditMemberRole('super', 'itda', 'super'), true);
+assert.equal(canViewTickets('itda', 'desk'), true);
+assert.equal(canViewTickets('itda', 'student'), false);
+assert.equal(canViewTickets('admin', 'student'), true);
+assert.equal(canViewTickets('admin', 'desk'), false);
+assert.equal(canViewTickets('president', 'desk'), true);
+assert.equal(canViewTickets('president', 'student'), true);
+assert.equal(ticketSubmitKind('member'), 'student');
+assert.equal(ticketSubmitKind('admin'), 'desk');
+assert.equal(ticketSubmitKind('itda'), null);
+assert.equal(ticketSubmitKind('super'), null);
 
 console.log('verify: all checks passed');

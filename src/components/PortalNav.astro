@@ -1,5 +1,6 @@
 ---
 import { canAccess, portfolios, portfolioLabel } from '../lib/auth';
+import { canViewTickets } from '../lib/members';
 import { canManageMemberRoles } from '../lib/offerForm';
 
 const member = Astro.locals.member!;
@@ -7,6 +8,8 @@ const isMember = member.role === 'member';
 const desks = portfolios.filter((p) => canAccess(member.role, p));
 const showFaculty = canAccess(member.role, 'faculty');
 const showRoles = canManageMemberRoles(member.role);
+const showDeskTickets = canViewTickets(member.role, 'desk');
+const showStudentTickets = canViewTickets(member.role, 'student');
 const path = Astro.url.pathname.replace(/\/$/, '');
 const general: [string, string][] = isMember
   ? [
@@ -19,6 +22,13 @@ const general: [string, string][] = isMember
       ['/portal/workspace', 'Workspace'],
       ['/portal/next-steps', 'Next Steps'],
       ...(showRoles ? [['/portal/roles', 'Member roles'] as [string, string]] : []),
+      ...(showDeskTickets && showStudentTickets
+        ? [['/portal/tickets', 'Tickets'] as [string, string]]
+        : showDeskTickets
+          ? [['/portal/tickets?kind=desk', 'Desk tickets'] as [string, string]]
+          : showStudentTickets
+            ? [['/portal/tickets?kind=student', 'Student tickets'] as [string, string]]
+            : []),
       ['/portal/visa', 'Visa guidance'],
     ];
 const cur = (href: string) => (path === href || (href !== '/portal' && path.startsWith(`${href}/`)) ? 'page' : undefined);
