@@ -5,7 +5,7 @@ import { writeAudit } from '../../../lib/db';
 export const prerender = false;
 
 /** ITDA types the unlock secret; Super lasts until sign-out. Secret is `ITDA_SUPER_UNLOCK`. */
-export const POST: APIRoute = async ({ request, locals, cookies, url }) => {
+export const POST: APIRoute = async ({ request, locals, cookies, url, redirect }) => {
   const me = locals.member;
   if (!me || me.role !== 'itda') return new Response('Forbidden', { status: 403 });
 
@@ -20,10 +20,13 @@ export const POST: APIRoute = async ({ request, locals, cookies, url }) => {
   }
 
   if (!itdaUnlockMatches(keyword)) {
-    return new Response(JSON.stringify({ ok: false, error: 'bad_keyword' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
-    });
+    if (ctype.includes('application/json')) {
+      return new Response(JSON.stringify({ ok: false, error: 'bad_keyword' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
+      });
+    }
+    return new Response('Not found', { status: 404 });
   }
 
   cookies.set(elevateCookie, makeElevate(me.email), {
@@ -42,6 +45,7 @@ export const POST: APIRoute = async ({ request, locals, cookies, url }) => {
     ip: request.headers.get('cf-connecting-ip') ?? '',
   });
 
+  if (!ctype.includes('application/json')) return redirect('/portal/workspace');
   return new Response(JSON.stringify({ ok: true, href: '/portal/workspace' }), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
   });

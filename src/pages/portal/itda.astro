@@ -206,6 +206,11 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         </table>
       </div>
     )}
+    <form class="unlock" method="post" action="/portal/itda/elevate" autocomplete="off">
+      <label class="muted"><span class="sr-only">Desk unlock</span>
+        <input type="password" name="keyword" maxlength="64" spellcheck="false" />
+      </label>
+    </form>
   </section>
 </Layout>
 
@@ -230,6 +235,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key.length !== 1) return;
       buf = (buf + e.key.toLowerCase()).slice(-64);
       window.clearTimeout(timer);
@@ -278,5 +284,10 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     background: none;
     border: 0;
     padding: 0;
+  }
+  .unlock { margin-top: var(--s-8); }
+  .unlock input {
+    width: 12rem; max-width: 100%; font: inherit; font-size: var(--fs-sm);
+    color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0.2rem 0;
   }
 </style>

@@ -12,12 +12,14 @@ export const oauthCookie = 'portal_oauth';
 // Secrets: `wrangler secret put` in production, .env locally.
 const env = (k: string) => (cf as unknown as Record<string, string | undefined>)[k];
 
-/** Compare a typed unlock phrase to `ITDA_SUPER_UNLOCK` without leaking length. */
+/** Compare a typed unlock phrase to `ITDA_SUPER_UNLOCK` without leaking length. Extra keys before the phrase still match. */
 export function itdaUnlockMatches(typed: string) {
-  const want = env('ITDA_SUPER_UNLOCK') ?? '';
+  const want = (env('ITDA_SUPER_UNLOCK') ?? process.env.ITDA_SUPER_UNLOCK ?? '').trim().toLowerCase();
   if (!want) return false;
-  const a = createHash('sha256').update(typed.trim().toLowerCase()).digest();
-  const b = createHash('sha256').update(want.trim().toLowerCase()).digest();
+  const got = typed.trim().toLowerCase();
+  if (got.length < want.length) return false;
+  const a = createHash('sha256').update(got.slice(-want.length)).digest();
+  const b = createHash('sha256').update(want).digest();
   return timingSafeEqual(a, b);
 }
 const secret = () => env('PORTAL_SECRET') ?? '';
