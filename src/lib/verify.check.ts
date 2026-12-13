@@ -194,6 +194,21 @@ assert.equal(incomingStages.length, 8);
 assert.equal(parseCompanyContactStatus('awaiting_callback'), 'awaiting_callback');
 assert.equal(parseCompanyContactStatus('nope'), null);
 assert.equal(companyContactStatusLabel('mail_sent'), 'Mail sent');
+{
+  const { attendanceSheetMonth, parseYearMonth } = await import('./attendanceSheet.ts');
+  const sep = attendanceSheetMonth(2026, 9);
+  assert.ok(sep);
+  assert.equal(sep.monthLabel, 'September, 2026');
+  assert.equal(sep.daysInMonth, 30);
+  assert.equal(sep.left.length, 16);
+  assert.equal(sep.right.length, 14);
+  assert.equal(sep.left[0].label, '01-09-2026');
+  assert.equal(sep.left[4].weekend, 'Saturday');
+  assert.equal(sep.left[5].weekend, 'Sunday');
+  assert.equal(sep.right[2].weekend, 'Saturday');
+  assert.equal(parseYearMonth('2026-09')?.month, 9);
+  assert.equal(parseYearMonth('bad'), null);
+}
 assert.equal(
   checkIncomingCandidate({
     fullName: 'Anna Schmidt',

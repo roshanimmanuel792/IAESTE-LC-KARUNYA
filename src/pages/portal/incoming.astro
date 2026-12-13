@@ -287,6 +287,41 @@ const here = sheet.filter((c) => {
       {(yearFilter || deptFilter || stageFilter || sortKey !== 'start') && <a class="link" href="/portal/incoming">Clear</a>}
     </form>
 
+    <details class="panel" id="attendance">
+      <summary class="h2">Generate attendance sheet</summary>
+      <p class="muted note">Same paper form as the monthly inbound sheet. Choosing an intern fills name, supervisor and department; set the month and print.</p>
+      <form class="form" method="get" action="/portal/incoming/attendance" target="_blank">
+        <div class="row">
+          <label class="field">
+            <span>Intern</span>
+            <select name="intern" required data-att-intern>
+              <option value="">Choose intern…</option>
+              {rows.map((c) => (
+                <option
+                  value={c.id}
+                  data-name={c.full_name}
+                  data-supervisor={c.supervisor}
+                  data-department={c.host_division || c.discipline}
+                >{c.full_name}{c.host_division ? ` · ${c.host_division}` : ''}</option>
+              ))}
+            </select>
+          </label>
+          <label class="field"><span>Month</span><input name="month" type="month" required value={`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`} /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Name of the inbound intern</span><input name="name" maxlength="100" data-att-name /></label>
+          <label class="field"><span>Reg no</span><input name="reg" maxlength="40" /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Name of the supervisor</span><input name="supervisor" maxlength="120" data-att-supervisor /></label>
+          <label class="field"><span>Department</span><input name="department" maxlength="120" data-att-department /></label>
+        </div>
+        <div class="send">
+          <button class="btn" type="submit">Open sheet <span class="arrow" aria-hidden="true">↗</span></button>
+        </div>
+      </form>
+    </details>
+
     <details class="panel" open={errors.length > 0 || !!editId}>
       <summary class="h2">{editId ? 'Edit intern' : 'Add intern'}</summary>
       <form class="form" method="post">
@@ -406,6 +441,30 @@ const here = sheet.filter((c) => {
     )}
   </section>
 </Layout>
+
+<script>
+  function bindAttendance() {
+    document.querySelectorAll<HTMLSelectElement>('[data-att-intern]').forEach((sel) => {
+      if (sel.dataset.bound === '1') return;
+      sel.dataset.bound = '1';
+      const form = sel.form;
+      if (!form) return;
+      const fill = () => {
+        const opt = sel.selectedOptions[0];
+        const set = (key: string, value: string) => {
+          const el = form.querySelector<HTMLInputElement>(`[data-att-${key}]`);
+          if (el) el.value = value;
+        };
+        set('name', opt?.dataset.name ?? '');
+        set('supervisor', opt?.dataset.supervisor ?? '');
+        set('department', opt?.dataset.department ?? '');
+      };
+      sel.addEventListener('change', fill);
+      fill();
+    });
+  }
+  document.addEventListener('astro:page-load', bindAttendance);
+</script>
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--s-5); }
