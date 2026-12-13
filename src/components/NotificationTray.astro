@@ -18,8 +18,15 @@ const unread = notes.filter((n) => n.read !== 1).length;
 const openNotify = Astro.url.searchParams.get('notify') === '1';
 ---
 
-<button class="link notify-open" type="button" data-open-notifications aria-controls="portal-notifications">
-  Notifications{unread > 0 && <span class="notify-badge">{unread}</span>}
+<button
+  class="link notify-open"
+  type="button"
+  data-open-notifications
+  aria-controls="portal-notifications"
+  aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+>
+  Notifications
+  {unread > 0 && <span class="notify-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
 </button>
 
 <div class:list={['notify-root', openNotify && 'is-open']} id="portal-notifications" hidden={!openNotify}>
@@ -119,8 +126,10 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
     background: none; border: 0; padding: 0;
   }
   .notify-badge {
-    min-width: 1.25rem; padding: 0.05rem 0.4rem; border-radius: var(--r-pill);
-    background: var(--accent); color: #fff; font-size: var(--fs-xs); line-height: 1.4; text-align: center;
+    display: inline-grid; place-items: center;
+    min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; border-radius: var(--r-pill);
+    background: var(--accent); color: #fff;
+    font-size: 0.7rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
   }
   .notify-root { position: fixed; inset: 0; z-index: 80; }
   .notify-root[hidden] { display: none !important; }

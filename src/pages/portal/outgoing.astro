@@ -3,7 +3,7 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { db, fmtDate, type Application } from '../../lib/db';
+import { db, fmtDate, writeNotification, type Application } from '../../lib/db';
 import {
   hostStageLabel,
   hostStages,
@@ -42,9 +42,9 @@ if (Astro.request.method === 'POST') {
     const stage = parseHostStage(String(form.get('host_stage') ?? ''));
     if (id && stage) {
       const row = await db()
-        .prepare('SELECT travel_stage, internship_stage FROM applications WHERE id = ? AND (status = ? OR host_stage <> ?)')
+        .prepare('SELECT email, travel_stage, internship_stage FROM applications WHERE id = ? AND (status = ? OR host_stage <> ?)')
         .bind(id, 'nominated', '')
-        .first<{ travel_stage: string; internship_stage: string }>();
+        .first<{ email: string; travel_stage: string; internship_stage: string }>();
       if (row) {
         const travel = travelStageForHost(stage, row.travel_stage);
         const internship = internshipStageForTravel(parseTravelStage(travel) ?? '', row.internship_stage);
@@ -52,6 +52,12 @@ if (Astro.request.method === 'POST') {
           .prepare('UPDATE applications SET host_stage = ?, travel_stage = ?, internship_stage = ? WHERE id = ?')
           .bind(stage, travel, internship, id)
           .run();
+        await writeNotification({
+          email: row.email,
+          title: 'Host stage update',
+          body: `Host stage is now “${hostStageLabel(stage)}”.`,
+          href: '/portal',
+        });
       }
     }
     const q = new URLSearchParams({ msg: 'stage' });
@@ -63,15 +69,21 @@ if (Astro.request.method === 'POST') {
     const stage = parseTravelStage(String(form.get('travel_stage') ?? ''));
     if (id && stage) {
       const row = await db()
-        .prepare(`SELECT internship_stage FROM applications WHERE id = ? AND host_stage = 'accepted_by_host'`)
+        .prepare(`SELECT email, internship_stage FROM applications WHERE id = ? AND host_stage = 'accepted_by_host'`)
         .bind(id)
-        .first<{ internship_stage: string }>();
+        .first<{ email: string; internship_stage: string }>();
       if (row) {
         const internship = internshipStageForTravel(stage, row.internship_stage);
         await db()
           .prepare('UPDATE applications SET travel_stage = ?, internship_stage = ? WHERE id = ?')
           .bind(stage, internship, id)
           .run();
+        await writeNotification({
+          email: row.email,
+          title: 'Pre-departure update',
+          body: `Pre-departure is now “${travelStageLabel(stage)}”.`,
+          href: '/portal',
+        });
       }
     }
     const q = new URLSearchParams({ msg: 'travel' });
@@ -82,13 +94,25 @@ if (Astro.request.method === 'POST') {
   if (form.get('intent') === 'internship-stage') {
     const stage = parseInternshipStage(String(form.get('internship_stage') ?? ''));
     if (id && stage) {
-      await db()
-        .prepare(
-          `UPDATE applications SET internship_stage = ?
-           WHERE id = ? AND travel_stage = 'cleared'`,
-        )
-        .bind(stage, id)
-        .run();
+      const row = await db()
+        .prepare(`SELECT email FROM applications WHERE id = ? AND travel_stage = 'cleared'`)
+        .bind(id)
+        .first<{ email: string }>();
+      if (row) {
+        await db()
+          .prepare(
+            `UPDATE applications SET internship_stage = ?
+             WHERE id = ? AND travel_stage = 'cleared'`,
+          )
+          .bind(stage, id)
+          .run();
+        await writeNotification({
+          email: row.email,
+          title: 'Internship update',
+          body: `Internship stage is now “${internshipStageLabel(stage)}”.`,
+          href: '/portal',
+        });
+      }
     }
     const q = new URLSearchParams({ msg: 'internship' });
     if (stage) q.set('intern', stage);

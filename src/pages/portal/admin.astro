@@ -167,9 +167,9 @@ if (Astro.request.method === 'POST') {
 
   const applyNominate = async (offerId: string, nomineeId: string) => {
     const { results } = await db()
-      .prepare('SELECT id, status, host_stage, travel_stage, internship_stage FROM applications WHERE offer_id = ?')
+      .prepare('SELECT id, email, status, host_stage, travel_stage, internship_stage FROM applications WHERE offer_id = ?')
       .bind(offerId)
-      .all<{ id: string; status: string; host_stage: string; travel_stage: string; internship_stage: string }>();
+      .all<{ id: string; email: string; status: string; host_stage: string; travel_stage: string; internship_stage: string }>();
     const updates = exclusiveNominate(
       results.map((r) => ({
         id: r.id,
@@ -188,13 +188,29 @@ if (Astro.request.method === 'POST') {
             .bind(u.status, statusMeansSelected(u.status) ? 1 : 0, u.host_stage, u.travel_stage, u.internship_stage, u.id),
         ),
       );
+      const byId = new Map(results.map((r) => [r.id, r.email]));
+      await Promise.all(
+        updates.flatMap((u) => {
+          const email = byId.get(u.id);
+          return email
+            ? [
+                writeNotification({
+                  email,
+                  title: u.id === nomineeId ? 'You were nominated' : 'Application update',
+                  body: `Your application is now “${statusLabel(u.status)}”.`,
+                  href: '/portal',
+                }),
+              ]
+            : [];
+        }),
+      );
     }
   };
 
   if (form.get('intent') === 'status') {
     const status = parseApplicationStatus(String(form.get('status') ?? ''));
     const id = get('id', 36);
-    const app = await db().prepare('SELECT offer_id FROM applications WHERE id = ?').bind(id).first<{ offer_id: string }>();
+    const app = await db().prepare('SELECT offer_id, email FROM applications WHERE id = ?').bind(id).first<{ offer_id: string; email: string }>();
     if (status && app) {
       if (status === 'nominated') {
         await applyNominate(app.offer_id, id);
@@ -205,6 +221,12 @@ if (Astro.request.method === 'POST') {
         .prepare('UPDATE applications SET status = ?, selected = ?, host_stage = ?, travel_stage = ?, internship_stage = ? WHERE id = ?')
         .bind(status, statusMeansSelected(status) ? 1 : 0, '', '', '', id)
         .run();
+      await writeNotification({
+        email: app.email,
+        title: 'Application update',
+        body: `Your application is now “${statusLabel(status)}”.`,
+        href: '/portal',
+      });
     }
     return Astro.redirect(`/portal/admin?msg=selected&open=${app?.offer_id ?? ''}#offer-${app?.offer_id ?? ''}`);
   }
