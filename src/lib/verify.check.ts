@@ -585,7 +585,7 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(noisy.values.field, undefined);
   assert.ok(divisionsForOffer({ field: 'Computer Science', workkind: 'software' }).includes('Computer Science and Engineering'));
   assert.equal(canManageMemberRoles('admin'), false);
-  assert.equal(canManageMemberRoles('itda'), true);
+  assert.equal(canManageMemberRoles('itda'), false);
   assert.equal(canManageMemberRoles('president'), true);
   assert.equal(canManageMemberRoles('super'), true);
 }

@@ -1,11 +1,11 @@
 import type { APIRoute } from 'astro';
-import { itdaUnlockMatches } from '../../../lib/auth';
-import { db, writeAudit } from '../../../lib/db';
+import { elevateCookie, itdaUnlockMatches, makeElevate, sessionAge } from '../../../lib/auth';
+import { writeAudit } from '../../../lib/db';
 
 export const prerender = false;
 
-/** ITDA types the unlock secret on the desk; it lives in `ITDA_SUPER_UNLOCK`, not the repo. */
-export const POST: APIRoute = async ({ request, locals }) => {
+/** ITDA types the unlock secret; Super lasts until sign-out. Secret is `ITDA_SUPER_UNLOCK`. */
+export const POST: APIRoute = async ({ request, locals, cookies, url }) => {
   const me = locals.member;
   if (!me || me.role !== 'itda') return new Response('Forbidden', { status: 403 });
 
@@ -26,13 +26,19 @@ export const POST: APIRoute = async ({ request, locals }) => {
     });
   }
 
-  await db().prepare(`UPDATE members SET role = 'super' WHERE email = ?`).bind(me.email).run();
+  cookies.set(elevateCookie, makeElevate(me.email), {
+    httpOnly: true,
+    secure: url.protocol === 'https:',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: sessionAge,
+  });
   await writeAudit({
     actorEmail: me.email,
     actorName: me.name,
     action: 'itda_super_unlock',
     entity: me.email,
-    detail: 'self',
+    detail: 'session',
     ip: request.headers.get('cf-connecting-ip') ?? '',
   });
 

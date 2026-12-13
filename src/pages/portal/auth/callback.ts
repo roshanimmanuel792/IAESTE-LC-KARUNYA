@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { finishGoogle, home, makeSession, oauthCookie, oauthNext, safeNext, sessionAge, sessionCookie, type Member } from '../../../lib/auth';
+import { elevateCookie, finishGoogle, home, makeSession, oauthCookie, oauthNext, safeNext, sessionAge, sessionCookie, type Member } from '../../../lib/auth';
 import { db } from '../../../lib/db';
 
 export const prerender = false;
@@ -19,6 +19,7 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
     path: '/',
     maxAge: sessionAge,
   });
+  cookies.delete(elevateCookie, { path: '/' });
 
   const member = await db().prepare('SELECT * FROM members WHERE email = ?').bind(result.email).first<Member>();
   if (!member) return redirect('/portal/join');

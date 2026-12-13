@@ -5,6 +5,7 @@ import { checkIdToken, domain, type GoogleResult } from './members';
 export * from './members';
 
 export const sessionCookie = 'portal';
+export const elevateCookie = 'portal_elevated';
 export const sessionAge = 60 * 60 * 8;
 export const oauthCookie = 'portal_oauth';
 
@@ -49,6 +50,10 @@ export function emailFromSession(token?: string) {
   const parts = unseal(token, 2);
   return parts && Number(parts[1]) > Date.now() ? parts[0] : null;
 }
+
+/** ITDA keyword unlock for this browser session only (cleared on sign-out). */
+export const makeElevate = (email: string) => makeSession(email);
+export const emailFromElevate = (token?: string) => emailFromSession(token);
 
 // ---------- Google sign-in (OAuth 2.0 authorization code + PKCE) ----------
 
