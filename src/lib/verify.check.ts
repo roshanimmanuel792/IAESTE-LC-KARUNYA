@@ -19,6 +19,7 @@ import {
   checkFacultyOffer,
   checkIncomingActivity,
   checkIncomingCandidate,
+  companyContactStatusLabel,
   facultyMayEditOffer,
   facultyOfferStatusLabel,
   facultyOfferStatuses,
@@ -38,6 +39,7 @@ import {
   internshipStageLabel,
   internshipStages,
   normalizeCountry,
+  parseCompanyContactStatus,
   parseIncomingStage,
   parseInternshipStage,
   parseTravelStage,
@@ -189,6 +191,9 @@ assert.equal(parseIncomingStage('active'), 'active');
 assert.equal(parseIncomingStage('nope'), null);
 assert.equal(incomingStageLabel('registered'), 'Nomination received');
 assert.equal(incomingStages.length, 8);
+assert.equal(parseCompanyContactStatus('awaiting_callback'), 'awaiting_callback');
+assert.equal(parseCompanyContactStatus('nope'), null);
+assert.equal(companyContactStatusLabel('mail_sent'), 'Mail sent');
 assert.equal(
   checkIncomingCandidate({
     fullName: 'Anna Schmidt',

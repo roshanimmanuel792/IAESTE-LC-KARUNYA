@@ -3,166 +3,62 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { db, fmtDate, isUnique, type FacultyOffer, type IncomingActivity, type IncomingAttendance, type IncomingCandidate, type IncomingEnrolment } from '../../lib/db';
+import { db, fmtDate, type IncomingCandidate } from '../../lib/db';
 import {
-  checkAttendanceSession,
-  checkEnrolmentAssessment,
-  checkFacultyOffer,
-  checkIncomingActivity,
   checkIncomingCandidate,
-  facultyOfferStatuses,
-  facultyOfferStatusLabel,
-  incomingActivityKindLabel,
-  incomingActivityKinds,
-  incomingActivityStatusLabel,
-  incomingActivityStatuses,
-  incomingEnrolmentStatusLabel,
-  incomingEnrolmentStatuses,
   incomingStageLabel,
   incomingStages,
   karunyaDivisions,
-  parseFacultyOfferStatus,
-  parseIncomingActivityKind,
-  parseIncomingActivityStatus,
-  parseIncomingEnrolmentStatus,
   parseIncomingStage,
-  type FacultyOfferStatus,
   type IncomingStage,
 } from '../../lib/members';
 
 const messages: Record<string, string> = {
-  saved: 'Candidate saved.',
-  stage: 'Stage updated.',
-  deleted: 'Candidate deleted.',
-  'offer-saved': 'Faculty offer saved.',
-  'offer-status': 'Faculty offer status updated.',
-  'offer-deleted': 'Faculty offer deleted.',
-  'activity-saved': 'Academic activity saved.',
-  'activity-status': 'Activity status updated.',
-  'activity-deleted': 'Activity deleted.',
-  enrolled: 'Candidate enrolled.',
-  'enrol-status': 'Enrolment updated.',
-  assessed: 'Marks / assessment saved.',
-  attendance: 'Attendance session saved.',
-  'attendance-deleted': 'Attendance session deleted.',
+  saved: 'Intern saved.',
+  stage: 'Status updated.',
+  deleted: 'Intern removed.',
 };
 
 const errors: string[] = [];
-const offerErrors: string[] = [];
-const activityErrors: string[] = [];
-const enrolErrors: string[] = [];
 const values = {
   full_name: '',
   email: '',
   nationality: '',
   home_university: '',
   discipline: '',
+  host_division: '',
   internship_title: '',
   proposed_start: '',
   proposed_end: '',
   supervisor: '',
   notes: '',
   stage: 'registered',
-  faculty_offer_id: '',
 };
-const offerValues = {
-  title: '',
-  supervisor: '',
-  division: '',
-  research: '',
-  slots: '1',
-  status: 'draft',
-};
-const activityValues = {
-  code: '',
-  title: '',
-  kind: 'lab',
-  instructor: '',
-  start_date: '',
-  end_date: '',
-  venue: '',
-  schedule_note: '',
-  status: 'open',
-};
+
+const internYear = (c: IncomingCandidate) => (c.proposed_start.match(/^(\d{4})/)?.[1] ?? '');
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const get = (k: string, max = 200) => String(form.get(k) ?? '').trim().slice(0, max);
   const intent = String(form.get('intent') ?? '');
 
-  if (intent === 'offer-save') {
-    const id = get('id', 36) || crypto.randomUUID();
-    const status = parseFacultyOfferStatus(get('status', 40)) ?? 'draft';
-    const checked = checkFacultyOffer({
-      title: get('title', 160),
-      supervisor: get('supervisor', 120),
-      division: get('division', 120),
-      research: get('research', 400),
-      slots: get('slots', 2),
-    });
-    offerValues.title = get('title', 160);
-    offerValues.supervisor = get('supervisor', 120);
-    offerValues.division = get('division', 120);
-    offerValues.research = get('research', 400);
-    offerValues.slots = get('slots', 2);
-    offerValues.status = status;
-    offerErrors.push(...checked.errors);
-
-    if (!offerErrors.length && checked.value) {
-      const v = checked.value;
-        await db()
-          .prepare(
-            `INSERT INTO faculty_offers (id, title, supervisor, division, research, slots, status, submitted_by, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, '', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-           ON CONFLICT (id) DO UPDATE SET
-             title = excluded.title,
-             supervisor = excluded.supervisor,
-             division = excluded.division,
-             research = excluded.research,
-             slots = excluded.slots,
-             status = excluded.status,
-             updated_at = excluded.updated_at`,
-          )
-          .bind(id, v.title, v.supervisor, v.division, v.research, v.slots, status)
-          .run();
-      return Astro.redirect('/portal/incoming?msg=offer-saved#faculty');
-    }
-  }
-
-  if (intent === 'offer-status') {
-    const id = get('id', 36);
-    const status = parseFacultyOfferStatus(get('status', 40));
-    if (id && status) {
-      await db()
-        .prepare(`UPDATE faculty_offers SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
-        .bind(status, id)
-        .run();
-    }
-    const q = new URLSearchParams({ msg: 'offer-status' });
-    if (status) q.set('fstatus', status);
-    return Astro.redirect(`/portal/incoming?${q}#faculty`);
-  }
-
-  if (intent === 'offer-delete') {
-    const id = get('id', 36);
-    if (id) {
-      const linked = await db()
-        .prepare('SELECT COUNT(*) AS n FROM inbound_candidates WHERE faculty_offer_id = ?')
-        .bind(id)
-        .first<{ n: number }>();
-      if ((linked?.n ?? 0) > 0) {
-        offerErrors.push('This offer has linked candidates. Unlink them before deleting.');
-      } else {
-        await db().prepare('DELETE FROM faculty_offers WHERE id = ?').bind(id).run();
-        return Astro.redirect('/portal/incoming?msg=offer-deleted#faculty');
-      }
-    }
-  }
+  const keepQs = () => {
+    const q = new URLSearchParams();
+    const year = get('filter_year', 8);
+    const dept = get('filter_dept', 80);
+    const stage = get('filter_stage', 40);
+    const sort = get('filter_sort', 20);
+    if (year) q.set('year', year);
+    if (dept) q.set('dept', dept);
+    if (stage) q.set('stage', stage);
+    if (sort && sort !== 'start') q.set('sort', sort);
+    return q;
+  };
 
   if (intent === 'save') {
     const id = get('id', 36) || crypto.randomUUID();
     const stage = parseIncomingStage(get('stage', 40)) ?? 'registered';
-    const facultyOfferId = get('faculty_offer_id', 36);
+    const hostDivision = get('host_division', 80);
     const checked = checkIncomingCandidate({
       fullName: get('full_name', 100),
       email: get('email', 200),
@@ -180,36 +76,24 @@ if (Astro.request.method === 'POST') {
     values.nationality = get('nationality', 60);
     values.home_university = get('home_university', 120);
     values.discipline = get('discipline', 120);
+    values.host_division = hostDivision;
     values.internship_title = get('internship_title', 160);
     values.proposed_start = get('proposed_start', 10);
     values.proposed_end = get('proposed_end', 10);
     values.supervisor = get('supervisor', 120);
     values.notes = get('notes', 2000);
     values.stage = stage;
-    values.faculty_offer_id = facultyOfferId;
     errors.push(...checked.errors);
-
-    let offerId: string | null = facultyOfferId || null;
-    if (offerId) {
-      const offer = await db()
-        .prepare('SELECT id, status FROM faculty_offers WHERE id = ?')
-        .bind(offerId)
-        .first<{ id: string; status: string }>();
-      const existing = id
-        ? await db().prepare('SELECT faculty_offer_id FROM inbound_candidates WHERE id = ?').bind(id).first<{ faculty_offer_id: string | null }>()
-        : null;
-      const keep = existing?.faculty_offer_id === offerId;
-      if (!offer) errors.push('Choose a valid faculty offer.');
-      else if (offer.status !== 'ready_for_agc' && !keep) errors.push('Only offers marked Ready for AGC can be linked.');
-    }
+    if (hostDivision && !karunyaDivisions.includes(hostDivision as (typeof karunyaDivisions)[number]))
+      errors.push('Choose a Karunya department, or leave it blank.');
 
     if (!errors.length && checked.value) {
       const v = checked.value;
       await db()
         .prepare(
           `INSERT INTO inbound_candidates (
-             id, full_name, email, nationality, home_university, discipline, internship_title,
-             proposed_start, proposed_end, supervisor, notes, stage, faculty_offer_id, updated_at
+             id, full_name, email, nationality, home_university, discipline, host_division, internship_title,
+             proposed_start, proposed_end, supervisor, notes, stage, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
            ON CONFLICT (id) DO UPDATE SET
              full_name = excluded.full_name,
@@ -217,13 +101,13 @@ if (Astro.request.method === 'POST') {
              nationality = excluded.nationality,
              home_university = excluded.home_university,
              discipline = excluded.discipline,
+             host_division = excluded.host_division,
              internship_title = excluded.internship_title,
              proposed_start = excluded.proposed_start,
              proposed_end = excluded.proposed_end,
              supervisor = excluded.supervisor,
              notes = excluded.notes,
              stage = excluded.stage,
-             faculty_offer_id = excluded.faculty_offer_id,
              updated_at = excluded.updated_at`,
         )
         .bind(
@@ -233,16 +117,18 @@ if (Astro.request.method === 'POST') {
           v.nationality,
           v.homeUniversity,
           v.discipline,
+          hostDivision,
           v.internshipTitle,
           v.proposedStart,
           v.proposedEnd,
           v.supervisor,
           v.notes,
           stage,
-          offerId,
         )
         .run();
-      return Astro.redirect('/portal/incoming?msg=saved');
+      const q = keepQs();
+      q.set('msg', 'saved');
+      return Astro.redirect(`/portal/incoming?${q}`);
     }
   }
 
@@ -255,686 +141,259 @@ if (Astro.request.method === 'POST') {
         .bind(stage, id)
         .run();
     }
-    const q = new URLSearchParams({ msg: 'stage' });
-    if (stage) q.set('stage', stage);
+    const q = keepQs();
+    q.set('msg', 'stage');
     return Astro.redirect(`/portal/incoming?${q}`);
   }
 
   if (intent === 'delete') {
     const id = get('id', 36);
     if (id) await db().prepare('DELETE FROM inbound_candidates WHERE id = ?').bind(id).run();
-    return Astro.redirect('/portal/incoming?msg=deleted');
-  }
-
-  if (intent === 'activity-save') {
-    const id = get('id', 36) || crypto.randomUUID();
-    const status = parseIncomingActivityStatus(get('status', 20)) ?? 'open';
-    const checked = checkIncomingActivity({
-      code: get('code', 40),
-      title: get('title', 160),
-      kind: get('kind', 20),
-      instructor: get('instructor', 120),
-      startDate: get('start_date', 10),
-      endDate: get('end_date', 10),
-      venue: get('venue', 120),
-      scheduleNote: get('schedule_note', 800),
-    });
-    activityValues.code = get('code', 40);
-    activityValues.title = get('title', 160);
-    activityValues.kind = get('kind', 20);
-    activityValues.instructor = get('instructor', 120);
-    activityValues.start_date = get('start_date', 10);
-    activityValues.end_date = get('end_date', 10);
-    activityValues.venue = get('venue', 120);
-    activityValues.schedule_note = get('schedule_note', 800);
-    activityValues.status = status;
-    activityErrors.push(...checked.errors);
-    if (!activityErrors.length && checked.value) {
-      const v = checked.value;
-      try {
-        await db()
-          .prepare(
-            `INSERT INTO incoming_activities (
-               id, code, title, kind, instructor, start_date, end_date, venue, schedule_note, status, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-             ON CONFLICT (id) DO UPDATE SET
-               code = excluded.code, title = excluded.title, kind = excluded.kind, instructor = excluded.instructor,
-               start_date = excluded.start_date, end_date = excluded.end_date, venue = excluded.venue,
-               schedule_note = excluded.schedule_note, status = excluded.status, updated_at = excluded.updated_at`,
-          )
-          .bind(id, v.code, v.title, v.kind, v.instructor, v.startDate, v.endDate, v.venue, v.scheduleNote, status)
-          .run();
-        return Astro.redirect('/portal/incoming?msg=activity-saved#academics');
-      } catch (e) {
-        if (isUnique(e)) activityErrors.push(`Activity code "${v.code}" already exists.`);
-        else {
-          console.error(e);
-          activityErrors.push('Could not save the activity.');
-        }
-      }
-    }
-  }
-
-  if (intent === 'activity-status') {
-    const id = get('id', 36);
-    const status = parseIncomingActivityStatus(get('status', 20));
-    if (id && status) {
-      await db()
-        .prepare(`UPDATE incoming_activities SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
-        .bind(status, id)
-        .run();
-    }
-    return Astro.redirect('/portal/incoming?msg=activity-status#academics');
-  }
-
-  if (intent === 'activity-delete') {
-    const id = get('id', 36);
-    if (id) await db().prepare('DELETE FROM incoming_activities WHERE id = ?').bind(id).run();
-    return Astro.redirect('/portal/incoming?msg=activity-deleted#academics');
-  }
-
-  if (intent === 'enrol') {
-    const activityId = get('activity_id', 36);
-    const candidateId = get('candidate_id', 36);
-    if (!activityId || !candidateId) enrolErrors.push('Choose an activity and a candidate.');
-    else {
-      const open = await db()
-        .prepare(`SELECT id FROM incoming_activities WHERE id = ? AND status = 'open'`)
-        .bind(activityId)
-        .first();
-      const cand = await db().prepare('SELECT id FROM inbound_candidates WHERE id = ?').bind(candidateId).first();
-      if (!open) enrolErrors.push('Enrol only into open activities.');
-      if (!cand) enrolErrors.push('Choose a valid candidate.');
-      if (!enrolErrors.length) {
-        try {
-          await db()
-            .prepare(
-              `INSERT INTO incoming_enrolments (id, activity_id, candidate_id, status, updated_at)
-               VALUES (?, ?, ?, 'enrolled', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`,
-            )
-            .bind(crypto.randomUUID(), activityId, candidateId)
-            .run();
-          return Astro.redirect(`/portal/incoming?msg=enrolled&activity=${activityId}#academics`);
-        } catch (e) {
-          if (isUnique(e)) enrolErrors.push('That candidate is already enrolled in this activity.');
-          else {
-            console.error(e);
-            enrolErrors.push('Could not enrol the candidate.');
-          }
-        }
-      }
-    }
-  }
-
-  if (intent === 'enrol-status') {
-    const id = get('id', 36);
-    const status = parseIncomingEnrolmentStatus(get('status', 20));
-    const activityId = get('activity_id', 36);
-    if (id && status) {
-      await db()
-        .prepare(`UPDATE incoming_enrolments SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
-        .bind(status, id)
-        .run();
-    }
-    const q = new URLSearchParams({ msg: 'enrol-status' });
-    if (activityId) q.set('activity', activityId);
-    return Astro.redirect(`/portal/incoming?${q}#academics`);
-  }
-
-  if (intent === 'assess') {
-    const id = get('id', 36);
-    const activityId = get('activity_id', 36);
-    const checked = checkEnrolmentAssessment({
-      marks: get('marks', 40),
-      assessmentNote: get('assessment_note', 800),
-    });
-    if (!id) enrolErrors.push('Missing enrolment.');
-    enrolErrors.push(...checked.errors);
-    if (!enrolErrors.length && checked.value) {
-      await db()
-        .prepare(
-          `UPDATE incoming_enrolments SET marks = ?, assessment_note = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`,
-        )
-        .bind(checked.value.marks, checked.value.assessmentNote, id)
-        .run();
-      const q = new URLSearchParams({ msg: 'assessed' });
-      if (activityId) q.set('activity', activityId);
-      return Astro.redirect(`/portal/incoming?${q}#academics`);
-    }
-  }
-
-  if (intent === 'attendance') {
-    const enrolmentId = get('enrolment_id', 36);
-    const activityId = get('activity_id', 36);
-    const checked = checkAttendanceSession({
-      sessionDate: get('session_date', 10),
-      present: String(form.get('present') ?? '0'),
-      note: get('note', 200),
-    });
-    if (!enrolmentId) enrolErrors.push('Choose an enrolment.');
-    enrolErrors.push(...checked.errors);
-    if (!enrolErrors.length && checked.value) {
-      try {
-        await db()
-          .prepare(
-            `INSERT INTO incoming_attendance (id, enrolment_id, session_date, present, note)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (enrolment_id, session_date) DO UPDATE SET
-               present = excluded.present,
-               note = excluded.note`,
-          )
-          .bind(crypto.randomUUID(), enrolmentId, checked.value.sessionDate, checked.value.present, checked.value.note)
-          .run();
-        const q = new URLSearchParams({ msg: 'attendance' });
-        if (activityId) q.set('activity', activityId);
-        return Astro.redirect(`/portal/incoming?${q}#academics`);
-      } catch (e) {
-        console.error(e);
-        enrolErrors.push('Could not save attendance.');
-      }
-    }
-  }
-
-  if (intent === 'attendance-delete') {
-    const id = get('id', 36);
-    const activityId = get('activity_id', 36);
-    if (id) await db().prepare('DELETE FROM incoming_attendance WHERE id = ?').bind(id).run();
-    const q = new URLSearchParams({ msg: 'attendance-deleted' });
-    if (activityId) q.set('activity', activityId);
-    return Astro.redirect(`/portal/incoming?${q}#academics`);
+    const q = keepQs();
+    q.set('msg', 'deleted');
+    return Astro.redirect(`/portal/incoming?${q}`);
   }
 }
 
-let all: IncomingCandidate[] = [];
-let offers: FacultyOffer[] = [];
-let activities: IncomingActivity[] = [];
-let enrolments: IncomingEnrolment[] = [];
-let attendance: IncomingAttendance[] = [];
+let rows: IncomingCandidate[] = [];
 let failed = false;
 try {
-  const [{ results: cand }, { results: fac }, { results: acts }, { results: enr }, { results: att }] = await Promise.all([
-    db()
-      .prepare(
-        `SELECT * FROM inbound_candidates
-         ORDER BY CASE stage
-           WHEN 'registered' THEN 0 WHEN 'under_review' THEN 1 WHEN 'accepted' THEN 2
-           WHEN 'arrived' THEN 3 WHEN 'active' THEN 4 WHEN 'completed' THEN 5
-           WHEN 'withdrawn' THEN 6 WHEN 'not_accepted' THEN 7 ELSE 8 END,
-           updated_at DESC`,
-      )
-      .all<IncomingCandidate>(),
-    db()
-      .prepare(
-        `SELECT * FROM faculty_offers
-         ORDER BY CASE status
-           WHEN 'draft' THEN 0 WHEN 'under_review' THEN 1 WHEN 'revision_required' THEN 2
-           WHEN 'ready_for_agc' THEN 3 WHEN 'rejected' THEN 4 ELSE 5 END,
-           updated_at DESC`,
-      )
-      .all<FacultyOffer>(),
-    db().prepare(`SELECT * FROM incoming_activities ORDER BY code COLLATE NOCASE`).all<IncomingActivity>(),
-    db().prepare(`SELECT * FROM incoming_enrolments ORDER BY created_at DESC`).all<IncomingEnrolment>(),
-    db().prepare(`SELECT * FROM incoming_attendance ORDER BY session_date DESC`).all<IncomingAttendance>(),
-  ]);
-  all = cand;
-  offers = fac;
-  activities = acts;
-  enrolments = enr;
-  attendance = att;
+  const { results } = await db()
+    .prepare('SELECT * FROM inbound_candidates ORDER BY proposed_start DESC, full_name COLLATE NOCASE')
+    .all<IncomingCandidate>();
+  rows = results;
 } catch (e) {
   console.error(e);
   failed = true;
 }
 
+const yearFilter = (Astro.url.searchParams.get('year') ?? '').trim();
+const deptFilter = (Astro.url.searchParams.get('dept') ?? '').trim();
 const stageFilter = parseIncomingStage(Astro.url.searchParams.get('stage') ?? '');
-const offerStatusFilter = parseFacultyOfferStatus(Astro.url.searchParams.get('fstatus') ?? '');
-const counts = Object.fromEntries(incomingStages.map((s) => [s, 0])) as Record<IncomingStage, number>;
-for (const c of all) {
-  const s = parseIncomingStage(c.stage);
-  if (s) counts[s]++;
-}
-const offerCounts = Object.fromEntries(facultyOfferStatuses.map((s) => [s, 0])) as Record<FacultyOfferStatus, number>;
-for (const o of offers) {
-  const s = parseFacultyOfferStatus(o.status);
-  if (s) offerCounts[s]++;
-}
-const cases = stageFilter ? all.filter((c) => c.stage === stageFilter) : all;
-const offerCases = offerStatusFilter ? offers.filter((o) => o.status === offerStatusFilter) : offers;
-const offerById = Object.fromEntries(offers.map((o) => [o.id, o]));
+const sortKey = (Astro.url.searchParams.get('sort') ?? 'start') as 'start' | 'name' | 'status' | 'dept' | 'year';
 
-const readyOffers = offers.filter((o) => o.status === 'ready_for_agc');
+const years = [...new Set(rows.map(internYear).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+
+let sheet = rows.filter((c) => {
+  if (yearFilter && internYear(c) !== yearFilter) return false;
+  if (deptFilter && c.host_division !== deptFilter) return false;
+  if (stageFilter && c.stage !== stageFilter) return false;
+  return true;
+});
+
+const cmp = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+sheet = [...sheet].sort((a, b) => {
+  if (sortKey === 'name') return cmp(a.full_name, b.full_name);
+  if (sortKey === 'status') return incomingStages.indexOf((parseIncomingStage(a.stage) ?? 'registered') as IncomingStage) - incomingStages.indexOf((parseIncomingStage(b.stage) ?? 'registered') as IncomingStage);
+  if (sortKey === 'dept') return cmp(a.host_division || 'zzz', b.host_division || 'zzz');
+  if (sortKey === 'year') return cmp(internYear(b), internYear(a)) || cmp(a.full_name, b.full_name);
+  return cmp(b.proposed_start || '0000', a.proposed_start || '0000') || cmp(a.full_name, b.full_name);
+});
+
 const editId = Astro.url.searchParams.get('edit') ?? '';
-const editing = all.find((c) => c.id === editId);
+const editing = rows.find((c) => c.id === editId);
 if (editing && Astro.request.method !== 'POST') {
   values.full_name = editing.full_name;
   values.email = editing.email;
   values.nationality = editing.nationality;
   values.home_university = editing.home_university;
   values.discipline = editing.discipline;
+  values.host_division = editing.host_division ?? '';
   values.internship_title = editing.internship_title;
   values.proposed_start = editing.proposed_start;
   values.proposed_end = editing.proposed_end;
   values.supervisor = editing.supervisor;
   values.notes = editing.notes;
   values.stage = editing.stage;
-  values.faculty_offer_id = editing.faculty_offer_id ?? '';
-}
-const linkableOffers = [
-  ...readyOffers,
-  ...(editing?.faculty_offer_id && !readyOffers.some((o) => o.id === editing.faculty_offer_id) && offerById[editing.faculty_offer_id]
-    ? [offerById[editing.faculty_offer_id]]
-    : []),
-];
-
-const offerEditId = Astro.url.searchParams.get('offer') ?? '';
-const editingOffer = offers.find((o) => o.id === offerEditId);
-if (editingOffer && Astro.request.method !== 'POST') {
-  offerValues.title = editingOffer.title;
-  offerValues.supervisor = editingOffer.supervisor;
-  offerValues.division = editingOffer.division;
-  offerValues.research = editingOffer.research;
-  offerValues.slots = String(editingOffer.slots);
-  offerValues.status = editingOffer.status;
 }
 
-const activityEditId = Astro.url.searchParams.get('activityEdit') ?? '';
-const editingActivity = activities.find((a) => a.id === activityEditId);
-if (editingActivity && Astro.request.method !== 'POST') {
-  activityValues.code = editingActivity.code;
-  activityValues.title = editingActivity.title;
-  activityValues.kind = editingActivity.kind;
-  activityValues.instructor = editingActivity.instructor;
-  activityValues.start_date = editingActivity.start_date;
-  activityValues.end_date = editingActivity.end_date;
-  activityValues.venue = editingActivity.venue;
-  activityValues.schedule_note = editingActivity.schedule_note;
-  activityValues.status = editingActivity.status;
-}
-const focusActivityId = Astro.url.searchParams.get('activity') ?? '';
-const focusActivity = activities.find((a) => a.id === focusActivityId) ?? activities[0];
-const focusEnrolments = focusActivity ? enrolments.filter((e) => e.activity_id === focusActivity.id) : [];
-const openActivities = activities.filter((a) => a.status === 'open');
-const candById = Object.fromEntries(all.map((c) => [c.id, c]));
+const sheetParams = () => {
+  const q = new URLSearchParams();
+  if (yearFilter) q.set('year', yearFilter);
+  if (deptFilter) q.set('dept', deptFilter);
+  if (stageFilter) q.set('stage', stageFilter);
+  if (sortKey !== 'start') q.set('sort', sortKey);
+  return q;
+};
+const qs = () => {
+  const s = sheetParams().toString();
+  return s ? `/portal/incoming?${s}` : '/portal/incoming';
+};
+const editHref = (id: string) => {
+  const q = sheetParams();
+  q.set('edit', id);
+  return `/portal/incoming?${q}`;
+};
+
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+const going = sheet.filter((c) => {
+  const s = parseIncomingStage(c.stage);
+  return s === 'registered' || s === 'under_review' || s === 'accepted';
+}).length;
+const here = sheet.filter((c) => {
+  const s = parseIncomingStage(c.stage);
+  return s === 'arrived' || s === 'active';
+}).length;
 ---
 
 <Layout title="Incoming portfolio">
-  <PageIntro
-    label="Portfolio"
-    title="Incoming <br />workspace."
-  >
+  <PageIntro label="Portfolio" title="Incoming <br />interns.">
     <PortalNav />
   </PageIntro>
 
-  <section class="container stack section-tight" id="faculty" aria-labelledby="faculty-title">
+  <section class="container stack section-tight">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Couldn't load data. Apply migration 0016 if this is a new install.</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load incoming interns. Apply migration 0024 if this is a new column.</p>}
 
-    <p class="label" id="faculty-title">Faculty offers ({offers.length})</p>
     <p class="muted note">
-      Internal placements only - not shown on the student outbound offer list.
-      · <a class="link" href="/portal/incoming/campaigns">Campaign Control</a>
+      Sheet of internships at Karunya. Faculty campaigns stay on
+      <a class="link" href="/portal/incoming/campaigns">Campaign Control</a>.
     </p>
 
-    <details class="panel" open={offerErrors.length > 0 || !!offerEditId || offers.length === 0}>
-      <summary class="h2">{offerEditId ? 'Edit faculty offer' : 'Add faculty offer'}</summary>
-      <form class="form" method="post">
-        <input type="hidden" name="intent" value="offer-save" />
-        {offerEditId && <input type="hidden" name="id" value={offerEditId} />}
-        {offerErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{offerErrors.map((e) => <li>{e}</li>)}</ul></div>}
-        <div class="row">
-          <label class="field"><span>Title</span><input name="title" required maxlength="160" value={offerValues.title} /></label>
-          <label class="field"><span>Supervisor</span><input name="supervisor" required maxlength="120" value={offerValues.supervisor} /></label>
-        </div>
-        <div class="row">
-          <label class="field">
-            <span>Division</span>
-            <select name="division">
-              <option value="">-</option>
-              {karunyaDivisions.map((d) => <option value={d} selected={d === offerValues.division}>{d}</option>)}
-            </select>
-          </label>
-          <label class="field"><span>Slots (1-20)</span><input name="slots" type="number" min="1" max="20" required value={offerValues.slots} /></label>
-        </div>
-        <label class="field"><span>Research / notes</span><textarea name="research" maxlength="400" rows="2">{offerValues.research}</textarea></label>
-        <label class="field">
-          <span>Status</span>
-          <select name="status">
-            {facultyOfferStatuses.map((s) => <option value={s} selected={s === offerValues.status}>{facultyOfferStatusLabel(s)}</option>)}
-          </select>
-        </label>
-        <div class="send">
-          <button class="btn" type="submit">{offerEditId ? 'Save offer' : 'Add offer'}</button>
-          {offerEditId && <a class="link" href="/portal/incoming#faculty">Cancel edit</a>}
-        </div>
-      </form>
-    </details>
+    <p class="counts muted">{here} on campus / arrived · {going} not yet arrived · {sheet.length} shown ({rows.length} total)</p>
 
-    <ul class="tiles" aria-label="Faculty offer status counts">
-      {facultyOfferStatuses.map((s) => (
-        <li>
-          <a
-            class:list={['tile', offerStatusFilter === s && 'tile--on']}
-            href={offerStatusFilter === s ? '/portal/incoming#faculty' : `/portal/incoming?fstatus=${s}#faculty`}
-          >
-            <span class="tile-n">{offerCounts[s]}</span>
-            <span class="tile-l">{facultyOfferStatusLabel(s)}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
-    {offerStatusFilter && (
-      <p class="muted note">
-        Showing offers: <strong>{facultyOfferStatusLabel(offerStatusFilter)}</strong>.
-        <a class="link" href="/portal/incoming#faculty">Show all offers</a>
-      </p>
-    )}
+    <form class="filters" method="get">
+      <label class="field">
+        <span>Year</span>
+        <select name="year" onchange="this.form.submit()">
+          <option value="">All years</option>
+          {years.map((y) => <option value={y} selected={y === yearFilter}>{y}</option>)}
+        </select>
+      </label>
+      <label class="field">
+        <span>Department</span>
+        <select name="dept" onchange="this.form.submit()">
+          <option value="">All departments</option>
+          {karunyaDivisions.map((d) => <option value={d} selected={d === deptFilter}>{d}</option>)}
+        </select>
+      </label>
+      <label class="field">
+        <span>Status</span>
+        <select name="stage" onchange="this.form.submit()">
+          <option value="">All statuses</option>
+          {incomingStages.map((s) => <option value={s} selected={s === stageFilter}>{incomingStageLabel(s)}</option>)}
+        </select>
+      </label>
+      <label class="field">
+        <span>Sort</span>
+        <select name="sort" onchange="this.form.submit()">
+          <option value="start" selected={sortKey === 'start'}>Arrival date</option>
+          <option value="year" selected={sortKey === 'year'}>Year</option>
+          <option value="dept" selected={sortKey === 'dept'}>Department</option>
+          <option value="status" selected={sortKey === 'status'}>Status</option>
+          <option value="name" selected={sortKey === 'name'}>Name</option>
+        </select>
+      </label>
+      {(yearFilter || deptFilter || stageFilter || sortKey !== 'start') && <a class="link" href="/portal/incoming">Clear</a>}
+    </form>
 
-    {offerCases.length === 0 && !failed ? (
-      <p class="notice">No faculty offers yet.</p>
-    ) : (
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Offer</th>
-              <th>Division</th>
-              <th>Slots</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {offerCases.map((o) => {
-              const status = parseFacultyOfferStatus(o.status) ?? 'draft';
-              return (
-                <tr class:list={[status === 'ready_for_agc' && 'ok', status === 'rejected' && 'bad']}>
-                  <td>
-                    <strong>{o.title}</strong>
-                    <br />
-                    <span class="muted">{o.supervisor}</span>
-                    {o.research && <><br /><span class="muted">{o.research}</span></>}
-                    <br />
-                    <span class="muted">{o.submitted_by ? `Submitted by ${o.submitted_by}` : 'Entered by committee'}</span>
-                  </td>
-                  <td>{o.division || <span class="muted">-</span>}</td>
-                  <td>{o.slots}</td>
-                  <td>
-                    <form method="post" class="stage-form">
-                      <input type="hidden" name="intent" value="offer-status" />
-                      <input type="hidden" name="id" value={o.id} />
-                      <label class="sr-only" for={`fo-${o.id}`}>Status for {o.title}</label>
-                      <select id={`fo-${o.id}`} name="status" class="stage-select" onchange="this.form.submit()">
-                        {facultyOfferStatuses.map((s) => (
-                          <option value={s} selected={s === status}>{facultyOfferStatusLabel(s)}</option>
-                        ))}
-                      </select>
-                    </form>
-                  </td>
-                  <td class="actions">
-                    <a class="link" href={`/portal/incoming?offer=${o.id}#faculty`}>Edit</a>
-                    <form method="post" onsubmit="return confirm('Delete this faculty offer?')">
-                      <input type="hidden" name="intent" value="offer-delete" />
-                      <input type="hidden" name="id" value={o.id} />
-                      <button class="pick remove" type="submit">Delete</button>
-                    </form>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    )}
-  </section>
-
-  <section class="container stack section-tight" id="candidates">
-    <details class="panel" open={errors.length > 0 || !!editId || all.length === 0}>
-      <summary class="h2">{editId ? 'Edit candidate' : 'Add candidate'}</summary>
+    <details class="panel" open={errors.length > 0 || !!editId}>
+      <summary class="h2">{editId ? 'Edit intern' : 'Add intern'}</summary>
       <form class="form" method="post">
         <input type="hidden" name="intent" value="save" />
         {editId && <input type="hidden" name="id" value={editId} />}
+        {yearFilter && <input type="hidden" name="filter_year" value={yearFilter} />}
+        {deptFilter && <input type="hidden" name="filter_dept" value={deptFilter} />}
+        {stageFilter && <input type="hidden" name="filter_stage" value={stageFilter} />}
+        {sortKey !== 'start' && <input type="hidden" name="filter_sort" value={sortKey} />}
         {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
         <div class="row">
-          <label class="field"><span>Full name (passport)</span><input name="full_name" required maxlength="100" value={values.full_name} /></label>
-          <label class="field"><span>Student email</span><input name="email" type="email" required maxlength="200" value={values.email} /></label>
+          <label class="field"><span>Full name</span><input name="full_name" required maxlength="100" value={values.full_name} /></label>
+          <label class="field"><span>Email</span><input name="email" type="email" required maxlength="200" value={values.email} /></label>
         </div>
         <div class="row">
           <label class="field"><span>Nationality</span><input name="nationality" required maxlength="60" value={values.nationality} /></label>
           <label class="field"><span>Home university</span><input name="home_university" required maxlength="120" value={values.home_university} /></label>
         </div>
         <div class="row">
-          <label class="field"><span>Discipline</span><input name="discipline" maxlength="120" value={values.discipline} /></label>
-          <label class="field"><span>Internship / project title</span><input name="internship_title" maxlength="160" value={values.internship_title} /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Proposed start</span><input name="proposed_start" type="date" value={values.proposed_start} /></label>
-          <label class="field"><span>Proposed end</span><input name="proposed_end" type="date" value={values.proposed_end} /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Supervisor / department note</span><input name="supervisor" maxlength="120" value={values.supervisor} /></label>
+          <label class="field"><span>Field of study</span><input name="discipline" maxlength="120" value={values.discipline} /></label>
           <label class="field">
-            <span>Faculty offer (Ready for AGC)</span>
-            <select name="faculty_offer_id">
-              <option value="">- none -</option>
-              {linkableOffers.map((o) => (
-                <option value={o.id} selected={o.id === values.faculty_offer_id}>
-                  {o.title} · {o.supervisor}{o.status !== 'ready_for_agc' ? ' (linked)' : ''}
-                </option>
-              ))}
+            <span>Karunya department</span>
+            <select name="host_division">
+              <option value="">Not set</option>
+              {karunyaDivisions.map((d) => <option value={d} selected={d === values.host_division}>{d}</option>)}
             </select>
           </label>
         </div>
-        <label class="field">
-          <span>Stage</span>
-          <select name="stage">
-            {incomingStages.map((s) => <option value={s} selected={s === values.stage}>{incomingStageLabel(s)}</option>)}
-          </select>
-        </label>
-        <label class="field"><span>Notes</span><textarea name="notes" maxlength="2000" rows="3">{values.notes}</textarea></label>
-        <div class="send">
-          <button class="btn" type="submit">{editId ? 'Save changes' : 'Add candidate'}</button>
-          {editId && <a class="link" href="/portal/incoming">Cancel edit</a>}
-        </div>
-      </form>
-    </details>
-
-    <p class="label">Candidates ({all.length})</p>
-    <ul class="tiles" aria-label="Stage counts">
-      {incomingStages.map((s) => (
-        <li>
-          <a class:list={['tile', stageFilter === s && 'tile--on']} href={stageFilter === s ? '/portal/incoming' : `/portal/incoming?stage=${s}`}>
-            <span class="tile-n">{counts[s]}</span>
-            <span class="tile-l">{incomingStageLabel(s)}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
-    {stageFilter && (
-      <p class="muted note">
-        Showing: <strong>{incomingStageLabel(stageFilter)}</strong>. <a class="link" href="/portal/incoming">Show all</a>
-      </p>
-    )}
-
-    {cases.length === 0 && !failed ? (
-      <p class="notice">No candidates yet.</p>
-    ) : (
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Student</th>
-              <th>Placement</th>
-              <th>Faculty offer</th>
-              <th>Dates</th>
-              <th>Stage</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {cases.map((c) => {
-              const stage = parseIncomingStage(c.stage) ?? 'registered';
-              const fo = c.faculty_offer_id ? offerById[c.faculty_offer_id] : null;
-              return (
-                <tr class:list={[stage === 'completed' && 'ok', (stage === 'not_accepted' || stage === 'withdrawn') && 'bad']}>
-                  <td>
-                    <strong>{c.full_name}</strong>
-                    <br />
-                    <a class="link" href={`mailto:${c.email}`}>{c.email}</a>
-                    <br />
-                    <span class="muted">{c.nationality} · {c.home_university || '-'}</span>
-                  </td>
-                  <td>
-                    {c.internship_title || <span class="muted">-</span>}
-                    <br />
-                    <span class="muted">{c.discipline || '-'}{c.supervisor ? ` · ${c.supervisor}` : ''}</span>
-                  </td>
-                  <td>
-                    {fo ? (
-                      <>
-                        <strong>{fo.title}</strong>
-                        <br />
-                        <span class="muted">{fo.supervisor} · {facultyOfferStatusLabel(parseFacultyOfferStatus(fo.status) ?? 'draft')}</span>
-                      </>
-                    ) : (
-                      <span class="muted">-</span>
-                    )}
-                  </td>
-                  <td>
-                    {c.proposed_start || c.proposed_end
-                      ? `${c.proposed_start ? fmtDate(c.proposed_start) : '-'} → ${c.proposed_end ? fmtDate(c.proposed_end) : '-'}`
-                      : <span class="muted">-</span>}
-                    <br />
-                    <span class="muted">Updated {fmtDate(c.updated_at.slice(0, 10))}</span>
-                  </td>
-                  <td>
-                    <form method="post" class="stage-form">
-                      <input type="hidden" name="intent" value="stage" />
-                      <input type="hidden" name="id" value={c.id} />
-                      <label class="sr-only" for={`stage-${c.id}`}>Stage for {c.full_name}</label>
-                      <select id={`stage-${c.id}`} name="stage" class="stage-select" onchange="this.form.submit()">
-                        {incomingStages.map((s) => (
-                          <option value={s} selected={s === stage}>{incomingStageLabel(s)}</option>
-                        ))}
-                      </select>
-                    </form>
-                  </td>
-                  <td class="actions">
-                    <a class="link" href={`/portal/incoming?edit=${c.id}`}>Edit</a>
-                    <form method="post" onsubmit="return confirm('Delete this candidate?')">
-                      <input type="hidden" name="intent" value="delete" />
-                      <input type="hidden" name="id" value={c.id} />
-                      <button class="pick remove" type="submit">Delete</button>
-                    </form>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    )}
-  </section>
-
-  <section class="container stack section-tight" id="academics" aria-labelledby="academics-title">
-    <p class="label" id="academics-title">Academics ({activities.length})</p>
-    <p class="muted note">Courses and projects for incoming students. Attendance and marks come later.</p>
-
-    <details class="panel" open={activityErrors.length > 0 || !!activityEditId || activities.length === 0}>
-      <summary class="h2">{activityEditId ? 'Edit activity' : 'Add activity'}</summary>
-      <form class="form" method="post">
-        <input type="hidden" name="intent" value="activity-save" />
-        {activityEditId && <input type="hidden" name="id" value={activityEditId} />}
-        {activityErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{activityErrors.map((e) => <li>{e}</li>)}</ul></div>}
         <div class="row">
-          <label class="field"><span>Code</span><input name="code" required maxlength="40" value={activityValues.code} /></label>
-          <label class="field"><span>Title</span><input name="title" required maxlength="160" value={activityValues.title} /></label>
+          <label class="field"><span>Internship title</span><input name="internship_title" maxlength="160" value={values.internship_title} /></label>
+          <label class="field"><span>Host supervisor</span><input name="supervisor" maxlength="120" value={values.supervisor} /></label>
         </div>
         <div class="row">
-          <label class="field">
-            <span>Type</span>
-            <select name="kind">
-              {incomingActivityKinds.map((k) => (
-                <option value={k} selected={k === activityValues.kind}>{incomingActivityKindLabel(k)}</option>
-              ))}
-            </select>
-          </label>
-          <label class="field"><span>Instructor</span><input name="instructor" required maxlength="120" value={activityValues.instructor} /></label>
+          <label class="field"><span>Arrive</span><input name="proposed_start" type="date" value={values.proposed_start} /></label>
+          <label class="field"><span>Leave</span><input name="proposed_end" type="date" value={values.proposed_end} /></label>
         </div>
         <div class="row">
-          <label class="field"><span>Start</span><input name="start_date" type="date" value={activityValues.start_date} /></label>
-          <label class="field"><span>End</span><input name="end_date" type="date" value={activityValues.end_date} /></label>
-        </div>
-        <div class="row">
-          <label class="field"><span>Venue</span><input name="venue" maxlength="120" value={activityValues.venue} /></label>
           <label class="field">
             <span>Status</span>
-            <select name="status">
-              {incomingActivityStatuses.map((s) => (
-                <option value={s} selected={s === activityValues.status}>{incomingActivityStatusLabel(s)}</option>
-              ))}
+            <select name="stage">
+              {incomingStages.map((s) => <option value={s} selected={s === values.stage}>{incomingStageLabel(s)}</option>)}
             </select>
           </label>
         </div>
-        <label class="field"><span>Schedule / instructions</span><textarea name="schedule_note" maxlength="800" rows="2">{activityValues.schedule_note}</textarea></label>
+        <label class="field"><span>Notes</span><textarea name="notes" maxlength="2000" rows="2">{values.notes}</textarea></label>
         <div class="send">
-          <button class="btn" type="submit">{activityEditId ? 'Save activity' : 'Add activity'}</button>
-          {activityEditId && <a class="link" href="/portal/incoming#academics">Cancel edit</a>}
+          <button class="btn" type="submit">{editId ? 'Save intern' : 'Add intern'}</button>
+          {editId && <a class="link" href={qs()}>Cancel</a>}
         </div>
       </form>
     </details>
 
-    {activities.length === 0 && !failed ? (
-      <p class="notice">No academic activities yet.</p>
+    {sheet.length === 0 && !failed ? (
+      <p class="notice">No interns match these filters.</p>
     ) : (
-      <div class="table-wrap">
+      <div class="table-wrap sheet">
         <table>
           <thead>
             <tr>
-              <th>Activity</th>
-              <th>Instructor</th>
-              <th>Dates</th>
+              <th>Intern</th>
+              <th>Department</th>
+              <th>Internship</th>
+              <th>Arrive</th>
+              <th>Leave</th>
               <th>Status</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
-            {activities.map((a) => {
-              const status = parseIncomingActivityStatus(a.status) ?? 'open';
-              const kind = parseIncomingActivityKind(a.kind);
+            {sheet.map((c) => {
+              const stage = parseIncomingStage(c.stage) ?? 'registered';
               return (
-                <tr class:list={[status === 'closed' && 'bad']}>
+                <tr>
                   <td>
-                    <span class="index">{a.code}</span>
-                    <br />
-                    <strong>{a.title}</strong>
-                    <br />
-                    <span class="muted">{kind ? incomingActivityKindLabel(kind) : a.kind}</span>
+                    <strong>{c.full_name}</strong>
+                    <br /><span class="muted">{c.email}</span>
+                    <br /><span class="muted">{c.nationality || '—'} · {c.home_university || '—'}</span>
                   </td>
-                  <td>{a.instructor}{a.venue ? <><br /><span class="muted">{a.venue}</span></> : null}</td>
+                  <td>{c.host_division || <span class="muted">—</span>}<br /><span class="muted">{c.discipline || internYear(c) || '—'}</span></td>
                   <td>
-                    {a.start_date || a.end_date
-                      ? `${a.start_date ? fmtDate(a.start_date) : '-'} → ${a.end_date ? fmtDate(a.end_date) : '-'}`
-                      : <span class="muted">-</span>}
+                    {c.internship_title || <span class="muted">—</span>}
+                    {c.supervisor && <><br /><span class="muted">{c.supervisor}</span></>}
                   </td>
+                  <td>{c.proposed_start ? fmtDate(c.proposed_start) : <span class="muted">—</span>}</td>
+                  <td>{c.proposed_end ? fmtDate(c.proposed_end) : <span class="muted">—</span>}</td>
                   <td>
                     <form method="post" class="stage-form">
-                      <input type="hidden" name="intent" value="activity-status" />
-                      <input type="hidden" name="id" value={a.id} />
-                      <label class="sr-only" for={`act-${a.id}`}>Status for {a.code}</label>
-                      <select id={`act-${a.id}`} name="status" class="stage-select" onchange="this.form.submit()">
-                        {incomingActivityStatuses.map((s) => (
-                          <option value={s} selected={s === status}>{incomingActivityStatusLabel(s)}</option>
-                        ))}
+                      <input type="hidden" name="intent" value="stage" />
+                      <input type="hidden" name="id" value={c.id} />
+                      {yearFilter && <input type="hidden" name="filter_year" value={yearFilter} />}
+                      {deptFilter && <input type="hidden" name="filter_dept" value={deptFilter} />}
+                      {sortKey !== 'start' && <input type="hidden" name="filter_sort" value={sortKey} />}
+                      <label class="sr-only" for={`st-${c.id}`}>Status for {c.full_name}</label>
+                      <select id={`st-${c.id}`} name="stage" class="stage-select" onchange="this.form.submit()">
+                        {incomingStages.map((s) => <option value={s} selected={s === stage}>{incomingStageLabel(s)}</option>)}
                       </select>
                     </form>
                   </td>
                   <td class="actions">
-                    <a class="link" href={`/portal/incoming?activity=${a.id}&activityEdit=${a.id}#academics`}>Edit</a>
-                    <a class="link" href={`/portal/incoming?activity=${a.id}#academics`}>Enrolments</a>
-                    <form method="post" onsubmit="return confirm('Delete this activity and its enrolments?')">
-                      <input type="hidden" name="intent" value="activity-delete" />
-                      <input type="hidden" name="id" value={a.id} />
+                    <a class="link" href={editHref(c.id)}>Edit</a>
+                    <form method="post" onsubmit="return confirm('Remove this intern from the sheet?')">
+                      <input type="hidden" name="intent" value="delete" />
+                      <input type="hidden" name="id" value={c.id} />
+                      {yearFilter && <input type="hidden" name="filter_year" value={yearFilter} />}
+                      {deptFilter && <input type="hidden" name="filter_dept" value={deptFilter} />}
+                      {stageFilter && <input type="hidden" name="filter_stage" value={stageFilter} />}
+                      {sortKey !== 'start' && <input type="hidden" name="filter_sort" value={sortKey} />}
                       <button class="pick remove" type="submit">Delete</button>
                     </form>
                   </td>
@@ -945,145 +404,30 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         </table>
       </div>
     )}
-
-    <details class="panel" open={enrolErrors.length > 0 || !!focusActivityId}>
-      <summary class="h2">Enrol a candidate</summary>
-      <form class="form" method="post">
-        <input type="hidden" name="intent" value="enrol" />
-        {enrolErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{enrolErrors.map((e) => <li>{e}</li>)}</ul></div>}
-        <div class="row">
-          <label class="field">
-            <span>Open activity</span>
-            <select name="activity_id" required>
-              <option value="">-</option>
-              {openActivities.map((a) => (
-                <option value={a.id} selected={a.id === focusActivityId}>{a.code} · {a.title}</option>
-              ))}
-            </select>
-          </label>
-          <label class="field">
-            <span>Candidate</span>
-            <select name="candidate_id" required>
-              <option value="">-</option>
-              {all.map((c) => (
-                <option value={c.id}>{c.full_name} · {c.email}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div class="send"><button class="btn" type="submit">Enrol</button></div>
-      </form>
-    </details>
-
-    {focusActivityId && (
-      <>
-        <p class="label">
-          Enrolments for {activities.find((a) => a.id === focusActivityId)?.code ?? 'activity'}
-          {' · '}
-          <a class="link" href="/portal/incoming#academics">Clear</a>
-        </p>
-        {enrolments.filter((e) => e.activity_id === focusActivityId).length === 0 ? (
-          <p class="notice">No enrolments on this activity yet.</p>
-        ) : (
-          <div class="stack">
-            {enrolments.filter((e) => e.activity_id === focusActivityId).map((e) => {
-              const status = parseIncomingEnrolmentStatus(e.status) ?? 'enrolled';
-              const sessions = attendance.filter((a) => a.enrolment_id === e.id);
-              return (
-                <div class="panel enrol-card">
-                  <div class="row">
-                    <div>
-                      <strong>{candById[e.candidate_id]?.full_name ?? '-'}</strong>
-                      <br />
-                      <a class="link" href={`mailto:${candById[e.candidate_id]?.email ?? ''}`}>{candById[e.candidate_id]?.email ?? ''}</a>
-                    </div>
-                    <form method="post" class="stage-form">
-                      <input type="hidden" name="intent" value="enrol-status" />
-                      <input type="hidden" name="id" value={e.id} />
-                      <input type="hidden" name="activity_id" value={e.activity_id} />
-                      <label class="sr-only" for={`enr-${e.id}`}>Enrolment status</label>
-                      <select id={`enr-${e.id}`} name="status" class="stage-select" onchange="this.form.submit()">
-                        {incomingEnrolmentStatuses.map((s) => (
-                          <option value={s} selected={s === status}>{incomingEnrolmentStatusLabel(s)}</option>
-                        ))}
-                      </select>
-                    </form>
-                  </div>
-                  <form class="form" method="post">
-                    <input type="hidden" name="intent" value="assess" />
-                    <input type="hidden" name="id" value={e.id} />
-                    <input type="hidden" name="activity_id" value={e.activity_id} />
-                    <div class="row">
-                      <label class="field"><span>Marks / grade</span><input name="marks" maxlength="40" value={e.marks ?? ''} placeholder="85 or A" /></label>
-                      <label class="field"><span>Assessment note</span><input name="assessment_note" maxlength="800" value={e.assessment_note ?? ''} /></label>
-                    </div>
-                    <div class="send"><button class="btn" type="submit">Save assessment</button></div>
-                  </form>
-                  <p class="label">Attendance ({sessions.length})</p>
-                  <form class="form" method="post">
-                    <input type="hidden" name="intent" value="attendance" />
-                    <input type="hidden" name="enrolment_id" value={e.id} />
-                    <input type="hidden" name="activity_id" value={e.activity_id} />
-                    <div class="row">
-                      <label class="field"><span>Session date</span><input name="session_date" type="date" required /></label>
-                      <label class="check"><input type="checkbox" name="present" value="1" checked /> Present</label>
-                    </div>
-                    <label class="field"><span>Note</span><input name="note" maxlength="200" /></label>
-                    <div class="send"><button class="btn" type="submit">Add / update session</button></div>
-                  </form>
-                  {sessions.length > 0 && (
-                    <ul class="att-list">
-                      {sessions.map((s) => (
-                        <li>
-                          <span>{fmtDate(s.session_date)} · {s.present ? 'Present' : 'Absent'}{s.note ? ` · ${s.note}` : ''}</span>
-                          <form method="post" class="inline">
-                            <input type="hidden" name="intent" value="attendance-delete" />
-                            <input type="hidden" name="id" value={s.id} />
-                            <input type="hidden" name="activity_id" value={e.activity_id} />
-                            <button class="pick remove" type="submit">Delete</button>
-                          </form>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </>
-    )}
   </section>
 </Layout>
 
 <style>
-  .section-tight { padding-bottom: var(--s-8); }
-  .stack { display: flex; flex-direction: column; gap: var(--s-4); }
+  .stack { display: flex; flex-direction: column; gap: var(--s-5); }
+  .counts { font-size: var(--fs-sm); }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: end; }
+  .filters .field { min-width: 10rem; }
+  .filters select { font: inherit; }
   .panel { border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: var(--r-md, 0.5rem); padding: var(--s-4); }
+  .panel summary { cursor: pointer; }
   .form { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-3); }
   .row { display: grid; gap: var(--s-3); }
   @media (min-width: 40rem) { .row { grid-template-columns: 1fr 1fr; } }
   .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); }
   .field input, .field textarea, .field select { font: inherit; }
   .send { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
-  .tiles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
-  .tile { display: flex; flex-direction: column; gap: 0.15rem; padding: var(--s-3); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: var(--r-md, 0.5rem); text-decoration: none; color: inherit; }
-  .tile--on { border-color: var(--accent); }
-  .tile-n { font-size: var(--fs-lg); font-weight: 600; }
-  .tile-l { font-size: var(--fs-xs); color: var(--muted); }
-  .table-wrap { overflow-x: auto; }
+  .sheet { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-  th, td { text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); vertical-align: top; }
-  tr.ok td { background: color-mix(in srgb, #2e7d4f 6%, transparent); }
-  tr.bad td { background: color-mix(in srgb, #9b2c2c 6%, transparent); }
+  th, td { text-align: left; padding: 0.65rem 0.85rem 0.65rem 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); vertical-align: top; }
+  thead th { position: sticky; top: 0; background: var(--bg); z-index: 1; }
   .stage-form { margin: 0; }
   .stage-select { font: inherit; max-width: 14rem; }
   .pick { font: inherit; font-size: var(--fs-sm); color: var(--accent); cursor: pointer; background: none; border: 0; padding: 0; text-decoration: underline; }
   .remove { color: #9b2c2c; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
-  .enrol-card { display: flex; flex-direction: column; gap: var(--s-3); }
-  .check { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--muted); align-self: end; padding-bottom: 0.4rem; }
-  .att-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); font-size: var(--fs-sm); }
-  .att-list li { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; justify-content: space-between; }
-  .inline { display: inline; margin: 0; }
 </style>

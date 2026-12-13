@@ -752,6 +752,30 @@ export type StipendStatus = (typeof stipendStatuses)[number];
 export const parseStipendStatus = (raw: string | null | undefined): StipendStatus | null =>
   stipendStatuses.includes(raw as StipendStatus) ? (raw as StipendStatus) : null;
 
+/** Corporate outreach pipeline (CMA desk). */
+export const companyContactStatuses = [
+  'mail_sent',
+  'awaiting_callback',
+  'followed_up',
+  'meeting_set',
+  'interested',
+  'declined',
+  'no_response',
+] as const;
+export type CompanyContactStatus = (typeof companyContactStatuses)[number];
+export const parseCompanyContactStatus = (raw: string | null | undefined): CompanyContactStatus | null =>
+  companyContactStatuses.includes(raw as CompanyContactStatus) ? (raw as CompanyContactStatus) : null;
+const companyContactLabels: Record<CompanyContactStatus, string> = {
+  mail_sent: 'Mail sent',
+  awaiting_callback: 'Awaiting callback',
+  followed_up: 'Followed up',
+  meeting_set: 'Meeting set',
+  interested: 'Interested',
+  declined: 'Declined',
+  no_response: 'No response',
+};
+export const companyContactStatusLabel = (s: CompanyContactStatus) => companyContactLabels[s];
+
 /** ITDA checklist for interactive offer templates (ADMIN SOP). */
 export const itdaTemplateStatuses = ['pending', 'completed'] as const;
 export type ItdaTemplateStatus = (typeof itdaTemplateStatuses)[number];

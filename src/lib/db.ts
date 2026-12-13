@@ -218,6 +218,7 @@ export type IncomingCandidate = {
   nationality: string;
   home_university: string;
   discipline: string;
+  host_division: string;
   internship_title: string;
   proposed_start: string;
   proposed_end: string;
@@ -226,6 +227,17 @@ export type IncomingCandidate = {
   stage: string;
   faculty_offer_id: string | null;
   created_at: string;
+  updated_at: string;
+};
+
+export type CompanyContact = {
+  id: string;
+  company: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  status: string;
+  note: string;
   updated_at: string;
 };
 

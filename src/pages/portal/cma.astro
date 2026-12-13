@@ -3,11 +3,14 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { db, files, fmtBytes, isUnique, storageCap, storageUsed, type IncomingCandidate, type VisaGuide } from '../../lib/db';
+import { db, files, fmtBytes, isUnique, storageCap, storageUsed, type CompanyContact, type IncomingCandidate, type VisaGuide } from '../../lib/db';
 import {
+  companyContactStatusLabel,
+  companyContactStatuses,
   hostStageLabel,
   incomingStageLabel,
   normalizeCountry,
+  parseCompanyContactStatus,
   parseHostStage,
   parseIncomingStage,
   parseTravelStage,
@@ -18,15 +21,74 @@ const messages: Record<string, string> = {
   saved: 'Visa guide saved.',
   deleted: 'Visa guide deleted.',
   published: 'Publication updated.',
+  'co-saved': 'Company saved.',
+  'co-deleted': 'Company removed.',
+  'co-status': 'Company status updated.',
 };
 
 const errors: string[] = [];
 const values: Record<string, string> = { country: '', title: '', body: '', published: '0' };
+const coErrors: string[] = [];
+const coValues = { company: '', contact_name: '', email: '', phone: '', status: 'mail_sent', note: '' };
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const get = (k: string, max = 200) => String(form.get(k) ?? '').trim().slice(0, max);
   const intent = String(form.get('intent') ?? '');
+
+  if (intent === 'co-save') {
+    const id = get('id', 36) || crypto.randomUUID();
+    const company = get('company', 120);
+    const contact_name = get('contact_name', 80);
+    const email = get('email', 200).toLowerCase();
+    const phone = get('phone', 40);
+    const status = parseCompanyContactStatus(get('status', 40)) ?? 'mail_sent';
+    const note = get('note', 800);
+    coValues.company = company;
+    coValues.contact_name = contact_name;
+    coValues.email = email;
+    coValues.phone = phone;
+    coValues.status = status;
+    coValues.note = note;
+    if (company.length < 2) coErrors.push('Enter the company name.');
+    if (email && !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) coErrors.push('Enter a valid contact email, or leave it blank.');
+    if (!coErrors.length) {
+      await db()
+        .prepare(
+          `INSERT INTO company_contacts (id, company, contact_name, email, phone, status, note, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT (id) DO UPDATE SET
+             company = excluded.company,
+             contact_name = excluded.contact_name,
+             email = excluded.email,
+             phone = excluded.phone,
+             status = excluded.status,
+             note = excluded.note,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(id, company, contact_name, email, phone, status, note)
+        .run();
+      return Astro.redirect('/portal/cma?msg=co-saved#companies');
+    }
+  }
+
+  if (intent === 'co-status') {
+    const id = get('id', 36);
+    const status = parseCompanyContactStatus(get('status', 40));
+    if (id && status) {
+      await db()
+        .prepare(`UPDATE company_contacts SET status = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
+        .bind(status, id)
+        .run();
+    }
+    return Astro.redirect('/portal/cma?msg=co-status#companies');
+  }
+
+  if (intent === 'co-delete') {
+    const id = get('id', 36);
+    if (id) await db().prepare('DELETE FROM company_contacts WHERE id = ?').bind(id).run();
+    return Astro.redirect('/portal/cma?msg=co-deleted#companies');
+  }
 
   if (intent === 'save') {
     const id = get('id', 36) || crypto.randomUUID();
@@ -120,9 +182,10 @@ type OutMobility = {
 let guides: VisaGuide[] = [];
 let outbound: OutMobility[] = [];
 let inbound: IncomingCandidate[] = [];
+let companies: CompanyContact[] = [];
 let failed = false;
 try {
-  const [g, o, i] = await Promise.all([
+  const [g, o, i, co] = await Promise.all([
     db().prepare('SELECT * FROM visa_guides ORDER BY country COLLATE NOCASE').all<VisaGuide>(),
     db()
       .prepare(
@@ -142,14 +205,30 @@ try {
          LIMIT 80`,
       )
       .all<IncomingCandidate>(),
+    db().prepare('SELECT * FROM company_contacts ORDER BY updated_at DESC').all<CompanyContact>(),
   ]);
   guides = g.results;
   outbound = o.results;
   inbound = i.results;
+  companies = co.results;
 } catch (e) {
   console.error(e);
   failed = true;
 }
+
+const coEditId = Astro.url.searchParams.get('company') ?? '';
+const coEditing = companies.find((c) => c.id === coEditId);
+if (coEditing && Astro.request.method !== 'POST') {
+  coValues.company = coEditing.company;
+  coValues.contact_name = coEditing.contact_name;
+  coValues.email = coEditing.email;
+  coValues.phone = coEditing.phone;
+  coValues.status = coEditing.status;
+  coValues.note = coEditing.note;
+}
+
+const statusFilter = parseCompanyContactStatus(Astro.url.searchParams.get('cstatus') ?? '');
+const shownCompanies = statusFilter ? companies.filter((c) => c.status === statusFilter) : companies;
 
 const editId = Astro.url.searchParams.get('edit') ?? '';
 const editing = guides.find((g) => g.id === editId);
@@ -172,7 +251,87 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 
   <section class="container stack section-tight">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Could not load Corporate & CMA data. Apply migrations through 0021 if needed.</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load Corporate & CMA data. Apply migrations through 0024 if needed.</p>}
+
+    <p class="label" id="companies">Companies contacted ({shownCompanies.length}{statusFilter ? ` · ${companyContactStatusLabel(statusFilter)}` : ''})</p>
+    <p class="muted note">Outreach pipeline for host companies. Change status in the sheet as the conversation moves.</p>
+    <p class="filters">
+      <a class:list={['link', !statusFilter && 'on']} href="/portal/cma#companies">All</a>
+      {companyContactStatuses.map((s) => (
+        <a class:list={['link', statusFilter === s && 'on']} href={`/portal/cma?cstatus=${s}#companies`}>{companyContactStatusLabel(s)}</a>
+      ))}
+    </p>
+    <details class="panel" open={coErrors.length > 0 || !!coEditId || companies.length === 0}>
+      <summary class="h2">{coEditId ? 'Edit company' : 'Add company'}</summary>
+      <form class="form" method="post">
+        <input type="hidden" name="intent" value="co-save" />
+        {coEditId && <input type="hidden" name="id" value={coEditId} />}
+        {coErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{coErrors.map((e) => <li>{e}</li>)}</ul></div>}
+        <div class="row">
+          <label class="field"><span>Company</span><input name="company" required maxlength="120" value={coValues.company} /></label>
+          <label class="field"><span>Contact name</span><input name="contact_name" maxlength="80" value={coValues.contact_name} /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Email</span><input name="email" type="email" maxlength="200" value={coValues.email} /></label>
+          <label class="field"><span>Phone</span><input name="phone" maxlength="40" value={coValues.phone} /></label>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span>Status</span>
+            <select name="status">
+              {companyContactStatuses.map((s) => <option value={s} selected={s === coValues.status}>{companyContactStatusLabel(s)}</option>)}
+            </select>
+          </label>
+        </div>
+        <label class="field"><span>Note</span><textarea name="note" maxlength="800" rows="2">{coValues.note}</textarea></label>
+        <div class="send">
+          <button class="btn" type="submit">{coEditId ? 'Save company' : 'Add company'}</button>
+          {coEditId && <a class="link" href="/portal/cma#companies">Cancel</a>}
+        </div>
+      </form>
+    </details>
+    {shownCompanies.length === 0 && !failed ? (
+      <p class="muted">No companies in this filter yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Company</th><th>Contact</th><th>Status</th><th>Note</th><th></th></tr></thead>
+          <tbody>
+            {shownCompanies.map((c) => {
+              const st = parseCompanyContactStatus(c.status) ?? 'mail_sent';
+              return (
+                <tr>
+                  <td><strong>{c.company}</strong></td>
+                  <td>
+                    {c.contact_name || <span class="muted">—</span>}
+                    {c.email && <><br /><a class="link" href={`mailto:${c.email}`}>{c.email}</a></>}
+                    {c.phone && <><br /><span class="muted">{c.phone}</span></>}
+                  </td>
+                  <td>
+                    <form method="post" class="inline">
+                      <input type="hidden" name="intent" value="co-status" />
+                      <input type="hidden" name="id" value={c.id} />
+                      <select name="status" onchange="this.form.submit()">
+                        {companyContactStatuses.map((s) => <option value={s} selected={s === st}>{companyContactStatusLabel(s)}</option>)}
+                      </select>
+                    </form>
+                  </td>
+                  <td class="muted">{c.note || '—'}</td>
+                  <td class="actions">
+                    <a class="link" href={`/portal/cma?company=${c.id}#companies`}>Edit</a>
+                    <form method="post" onsubmit="return confirm('Remove this company from the tracker?')">
+                      <input type="hidden" name="intent" value="co-delete" />
+                      <input type="hidden" name="id" value={c.id} />
+                      <button class="pick remove" type="submit">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
 
     <p class="label">Mobility tracker · Outgoing nominated ({outbound.length})</p>
     {outbound.length === 0 ? (
@@ -291,7 +450,10 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   .row { display: grid; gap: var(--s-3); }
   @media (min-width: 40rem) { .row { grid-template-columns: 1fr 1fr; } }
   .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); }
-  .field input, .field textarea { font: inherit; }
+  .field input, .field textarea, .field select { font: inherit; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); font-size: var(--fs-sm); }
+  .filters .on { font-weight: 600; text-decoration: underline; }
+  .inline select { font: inherit; max-width: 14rem; }
   .check { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
   .send { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
   .table-wrap { overflow-x: auto; }
