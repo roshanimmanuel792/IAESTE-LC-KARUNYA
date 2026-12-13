@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { db, writeAudit } from '../../../lib/db';
+import { db, writeAudit, writeNotification } from '../../../lib/db';
 import { parseTicketKind, ticketSubmitKind } from '../../../lib/members';
 
 export const prerender = false;
@@ -40,6 +40,26 @@ export const POST: APIRoute = async ({ request, locals }) => {
     detail: `${kind}: ${subject}`.slice(0, 160),
     ip: request.headers.get('cf-connecting-ip') ?? '',
   });
+
+  // Student tickets → Admin + President; desk tickets → IT-DA + President.
+  const roles = kind === 'student' ? `('admin','president','super')` : `('itda','president','super')`;
+  const { results: recipients } = await db()
+    .prepare(`SELECT email FROM members WHERE role IN ${roles}`)
+    .all<{ email: string }>();
+  const href = `/portal/tickets?kind=${kind}`;
+  const title = kind === 'student' ? 'New student ticket' : 'New desk ticket';
+  await Promise.all(
+    (recipients ?? [])
+      .filter((r) => r.email !== me.email)
+      .map((r) =>
+        writeNotification({
+          email: r.email,
+          title,
+          body: `${me.name}: ${subject}`,
+          href,
+        }),
+      ),
+  );
 
   return new Response(JSON.stringify({ ok: true, id }), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
