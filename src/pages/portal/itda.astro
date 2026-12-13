@@ -206,53 +206,8 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         </table>
       </div>
     )}
-    <form class="unlock" method="post" action="/portal/itda/elevate" autocomplete="off">
-      <label class="muted"><span class="sr-only">Desk unlock</span>
-        <input type="password" name="keyword" maxlength="64" spellcheck="false" />
-      </label>
-    </form>
   </section>
 </Layout>
-
-<script>
-  function bindElevate() {
-    let buf = '';
-    let timer = 0;
-    const tryUnlock = async () => {
-      if (buf.length < 8) return;
-      try {
-        const res = await fetch('/portal/itda/elevate', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ keyword: buf }),
-        });
-        const data = (await res.json().catch(() => null)) as { ok?: boolean; href?: string } | null;
-        if (res.ok && data?.ok) location.href = data.href || '/portal/workspace';
-      } catch {
-        /* keep typing */
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key.length !== 1) return;
-      buf = (buf + e.key.toLowerCase()).slice(-64);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(tryUnlock, 400);
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener(
-      'astro:before-swap',
-      () => {
-        window.clearTimeout(timer);
-        document.removeEventListener('keydown', onKey);
-      },
-      { once: true },
-    );
-  }
-  document.addEventListener('astro:page-load', bindElevate);
-</script>
 
 <style>
   .itda-views {
@@ -284,10 +239,5 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     background: none;
     border: 0;
     padding: 0;
-  }
-  .unlock { margin-top: var(--s-8); }
-  .unlock input {
-    width: 12rem; max-width: 100%; font: inherit; font-size: var(--fs-sm);
-    color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 0.2rem 0;
   }
 </style>
