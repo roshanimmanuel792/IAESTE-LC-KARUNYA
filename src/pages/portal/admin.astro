@@ -4,7 +4,7 @@ import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
 import OfferFields from '../../components/OfferFields.astro';
-import { domain, type Member, type Role } from '../../lib/auth';
+import { type Member, type Role } from '../../lib/auth';
 import { db, files, fmtBytes, fmtDate, fmtDeadline, isAccepting, isUnique, storageCap, storageUsed, todayIST, weeks, writeAudit, writeNotification, type Application, type MembershipDrive, type MembershipEoi, type Offer } from '../../lib/db';
 import {
   applicationStatuses,
@@ -17,7 +17,9 @@ import {
   graceHours,
   isDriveOpenNow,
   isOpenForLifecycle,
-  karunyaDivisions,
+  canonicalDivision,
+  cohortOf,
+  memberDivisions,
   modeLabel,
   offerLifecycleLabel,
   parseApplicationStatus,
@@ -33,13 +35,12 @@ import {
   sourceLabel,
   statusLabel,
   statusMeansSelected,
-  validEmail,
+  validAnyEmail,
   type ApplicationStatus,
 } from '../../lib/members';
 import { divisionsForOffer, mergeDivisions } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
-const isSuper = me.role === 'super';
 const memberErrors: string[] = [];
 let memberNotice = '';
 const driveErrors: string[] = [];
@@ -80,26 +81,32 @@ if (Astro.request.method === 'POST') {
   const get = (k: string, max = 100) => String(form.get(k) ?? '').trim().slice(0, max);
 
   // ---------- members ----------
-  // Only a super account may grant, change or remove the super role, and nobody can lock themselves out.
-  const touchesSuper = async (email: string, role?: string) =>
-    role === 'super' || (await db().prepare('SELECT role FROM members WHERE email = ?').bind(email).first<{ role: Role }>())?.role === 'super';
-
-  // Adds people as plain members only; roles are changed in the members table.
+  // Adds people as plain members only; desk heads are not edited here.
   if (form.get('intent') === 'member-add') {
-    const email = get('email', 200).toLowerCase(), name = get('name'), reg = get('reg', 15).toUpperCase();
-    const division = get('division', 80);
-    if (!validEmail(email)) memberErrors.push(`Enter a @${domain} email address.`);
+    const email = get('email', 200).toLowerCase(), name = get('name'), reg = get('reg', 20).toUpperCase();
+    const division = canonicalDivision(get('division', 80));
+    const phone = get('phone', 20).replace(/[\s()-]/g, '');
+    const graduation = get('graduation_year', 4);
+    if (!validAnyEmail(email)) memberErrors.push('Enter a valid email address.');
     if (!name) memberErrors.push('Enter the member’s name.');
-    if (division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number])) memberErrors.push('Choose a valid division.');
-    if (!memberErrors.length && !isSuper && (await touchesSuper(email))) memberErrors.push('Only a super account can edit super members.');
+    if (division && !memberDivisions.includes(division as (typeof memberDivisions)[number])) memberErrors.push('Choose a valid division.');
+    if (phone && !/^\+?\d{10,15}$/.test(phone)) memberErrors.push('Enter a 10 to 15 digit phone number, or leave it blank.');
+    if (graduation && !/^\d{4}$/.test(graduation)) memberErrors.push('Enter a four-digit graduation year, or leave it blank.');
     if (!memberErrors.length) {
-      await db().prepare(
-        `INSERT INTO members (email, name, register_number, role, division) VALUES (?, ?, ?, 'member', ?)
-         ON CONFLICT (email) DO UPDATE SET name = excluded.name,
-           register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END,
-           division = CASE WHEN excluded.division <> '' THEN excluded.division ELSE members.division END`,
-      ).bind(email, name, reg, division).run();
-      return Astro.redirect('/portal/admin?msg=member-added#members');
+      const existing = await db().prepare('SELECT role FROM members WHERE email = ?').bind(email).first<{ role: Role }>();
+      if (existing && existing.role !== 'member') memberErrors.push('That email already belongs to a desk head. Roles are not changed here.');
+      else {
+        await db().prepare(
+          `INSERT INTO members (email, name, register_number, role, division, phone, graduation_year) VALUES (?, ?, ?, 'member', ?, ?, ?)
+           ON CONFLICT (email) DO UPDATE SET name = excluded.name,
+             register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END,
+             division = CASE WHEN excluded.division <> '' THEN excluded.division ELSE members.division END,
+             phone = CASE WHEN excluded.phone <> '' THEN excluded.phone ELSE members.phone END,
+             graduation_year = CASE WHEN excluded.graduation_year <> '' THEN excluded.graduation_year ELSE members.graduation_year END
+           WHERE members.role = 'member'`,
+        ).bind(email, name, reg, division, phone, graduation).run();
+        return Astro.redirect('/portal/admin?msg=member-added#members');
+      }
     }
   }
 
@@ -110,31 +117,32 @@ if (Astro.request.method === 'POST') {
   if (form.get('intent') === 'member-import') {
     const file = form.get('csv');
     if (!(file instanceof File) || file.size === 0) memberErrors.push('Choose a CSV file.');
-    else if (file.size > 1024 * 1024) memberErrors.push('The file must be under 1 MB.');
+    else if (file.size > 2 * 1024 * 1024) memberErrors.push('The file must be under 2 MB.');
     else {
       const { rows, errors: rowErrors } = readMembers(await file.text());
-      const { results: supers } = await db().prepare("SELECT email FROM members WHERE role = 'super'").all<{ email: string }>();
-      const superSet = new Set(supers.map((s) => s.email));
-      const allowed = rows.filter((r) => r.email !== me.email && (isSuper || (r.role !== 'super' && !superSet.has(r.email))));
+      const { results: heads } = await db().prepare("SELECT email FROM members WHERE role != 'member'").all<{ email: string }>();
+      const headSet = new Set(heads.map((s) => s.email));
+      const allowed = rows.filter((r) => r.email !== me.email && !headSet.has(r.email));
       const skipped = rows.length - allowed.length;
       const payload = (list: typeof allowed) =>
-        JSON.stringify(list.map((r) => ({ email: r.email, name: r.name, reg: r.reg, role: r.role, division: r.division ?? '' })));
-      const upsert = (setRole: boolean, setDiv: boolean) =>
-        `INSERT INTO members (email, name, register_number, role, division)
-         SELECT j.value ->> 'email', j.value ->> 'name', j.value ->> 'reg', COALESCE(j.value ->> 'role', 'member'), COALESCE(j.value ->> 'division', '')
+        JSON.stringify(list.map((r) => ({ email: r.email, name: r.name, reg: r.reg, division: r.division ?? '', phone: r.phone, year: r.graduation_year })));
+      const upsert = (setDiv: boolean) =>
+        `INSERT INTO members (email, name, register_number, role, division, phone, graduation_year)
+         SELECT j.value ->> 'email', j.value ->> 'name', j.value ->> 'reg', 'member', COALESCE(j.value ->> 'division', ''), COALESCE(j.value ->> 'phone', ''), COALESCE(j.value ->> 'year', '')
          FROM json_each(?) AS j WHERE true
          ON CONFLICT (email) DO UPDATE SET
            name = excluded.name,
-           register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END
-           ${setRole ? ', role = excluded.role' : ''}
-           ${setDiv ? ', division = excluded.division' : ''}`;
-      // Admin import never changes roles — only name/reg/division. Roles: /portal/roles.
+           register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END,
+           phone = CASE WHEN excluded.phone <> '' THEN excluded.phone ELSE members.phone END,
+           graduation_year = CASE WHEN excluded.graduation_year <> '' THEN excluded.graduation_year ELSE members.graduation_year END
+           ${setDiv ? ', division = excluded.division' : ''}
+         WHERE members.role = 'member'`;
       const batches = [
-        { rows: allowed.filter((r) => r.division !== null), setRole: false, setDiv: true },
-        { rows: allowed.filter((r) => r.division === null), setRole: false, setDiv: false },
+        { rows: allowed.filter((r) => r.division !== null), setDiv: true },
+        { rows: allowed.filter((r) => r.division === null), setDiv: false },
       ].filter((g) => g.rows.length);
-      await db().batch(batches.map((g) => db().prepare(upsert(g.setRole, g.setDiv)).bind(payload(g.rows))));
-      memberNotice = `Imported ${allowed.length} member${allowed.length === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} (your own account or super members).` : ''}`;
+      await db().batch(batches.map((g) => db().prepare(upsert(g.setDiv)).bind(payload(g.rows))));
+      memberNotice = `Imported ${allowed.length} member${allowed.length === 1 ? '' : 's'}.${skipped ? ` Skipped ${skipped} (your account or existing desk heads).` : ''}`;
       memberErrors.push(...rowErrors.slice(0, 20), ...(rowErrors.length > 20 ? [`…and ${rowErrors.length - 20} more rows with problems.`] : []));
     }
   }
@@ -418,7 +426,7 @@ try {
   [{ results: offers }, { results: apps }, { results: members }, used] = await Promise.all([
     db().prepare('SELECT * FROM offers ORDER BY created_at DESC').all<Offer>(),
     db().prepare('SELECT * FROM applications ORDER BY created_at').all<Application>(),
-    db().prepare("SELECT * FROM members ORDER BY role = 'member', name").all<Member>(),
+    db().prepare("SELECT * FROM members WHERE role = 'member' ORDER BY name").all<Member>(),
     storageUsed(),
   ]);
 } catch (e) {
@@ -439,6 +447,32 @@ const status = (o: Offer) => {
   return 'Released · live';
 };
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+const memberQ = (Astro.url.searchParams.get('q') ?? '').trim().toLowerCase();
+const memberDept = Astro.url.searchParams.get('dept') ?? '';
+const memberCohort = Astro.url.searchParams.get('cohort') ?? '';
+const memberSort = ['urk', 'dept'].includes(Astro.url.searchParams.get('msort') ?? '') ? Astro.url.searchParams.get('msort')! : 'name';
+const roster = members.filter((m) => {
+  if (memberQ) {
+    const hay = `${m.name} ${m.email} ${m.register_number} ${m.phone}`.toLowerCase();
+    if (!hay.includes(memberQ)) return false;
+  }
+  if (memberDept && m.division !== memberDept) return false;
+  if (memberCohort && cohortOf(m.register_number, m.email) !== memberCohort) return false;
+  return true;
+}).sort((a, b) =>
+  memberSort === 'urk'
+    ? a.register_number.localeCompare(b.register_number) || a.name.localeCompare(b.name)
+    : memberSort === 'dept'
+      ? a.division.localeCompare(b.division) || a.name.localeCompare(b.name)
+      : a.name.localeCompare(b.name),
+);
+const rosterDepts = [...new Set(members.map((m) => m.division).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const rosterCohorts = [...new Set(members.map((m) => cohortOf(m.register_number, m.email)).filter(Boolean))]
+  .sort((a, b) => {
+    const rank = (c: string) => (c === 'outstation' ? 3 : c === 'PRK' ? 1 : c === 'RRK' ? 2 : 0);
+    const d = rank(a) - rank(b);
+    return d || a.localeCompare(b);
+  });
 const openId = Astro.url.searchParams.get('open');
 const applicantCount = (o: Offer) => byOffer.get(o.id)?.length ?? 0;
 
@@ -755,8 +789,8 @@ const zipJob = (o: Offer, list: Application[]) =>
   </section>
 
   <section class="container stack section-tight" id="members" aria-labelledby="members-title">
-    <p class="label" id="members-title">Members ({members.length})</p>
-    <p class="muted note">Roster for sign-in. Add members and set divisions here. Role changes live on <a class="link" href="/portal/roles">Member roles</a> (ITDA, President, or Super only).</p>
+    <p class="label" id="members-title">Members ({roster.length}{roster.length !== members.length ? ` of ${members.length}` : ''})</p>
+    <p class="muted note">Membership pool only. Desk heads are not listed here. Save the Excel sheet as CSV (Name or First/Second name, Email, Register no., Course name, Mobile, Year of completion).</p>
     {memberNotice && <p class="notice notice--ok" role="status">{memberNotice}</p>}
     {memberErrors.length > 0 && <div class="notice notice--error" role="alert"><ul>{memberErrors.map((e) => <li>{e}</li>)}</ul></div>}
 
@@ -764,7 +798,7 @@ const zipJob = (o: Offer, list: Application[]) =>
       <form class="form panel" method="post" enctype="multipart/form-data">
         <input type="hidden" name="intent" value="member-import" />
         <p class="h2">Import a spreadsheet</p>
-        <p class="muted note">In Excel: File → Save As → CSV. In Google Sheets: File → Download → CSV. The first row needs <strong>Name</strong> and <strong>Email</strong>; <strong>Register number</strong> and <strong>Division</strong> are optional. Role columns are ignored here — use Member roles for desks.</p>
+        <p class="muted note">Excel: File → Save As → CSV. First row needs <strong>Email</strong> and <strong>Name</strong> (or First name + Second name). Register no., course, mobile and year of completion are optional.</p>
         <label class="field"><span>CSV file</span><input name="csv" type="file" accept=".csv,text/csv" required /></label>
         <div class="send"><button class="btn" type="submit">Import members</button></div>
       </form>
@@ -773,39 +807,71 @@ const zipJob = (o: Offer, list: Application[]) =>
         <input type="hidden" name="intent" value="member-add" />
         <p class="h2">Add one member</p>
         <label class="field"><span>Name</span><input name="name" required maxlength="100" /></label>
-        <label class="field"><span>Email</span><input name="email" type="email" required placeholder={`name@${domain}`} pattern={`.+@${domain.replace(/\./g, '\\.')}`} /></label>
-        <label class="field"><span>Register number (optional)</span><input name="reg" maxlength="15" /></label>
+        <label class="field"><span>Email</span><input name="email" type="email" required placeholder="name@karunya.edu.in" /></label>
+        <label class="field"><span>Register number (optional)</span><input name="reg" maxlength="20" placeholder="URK24CS1001" /></label>
         <label class="field">
           <span>Division (optional)</span>
           <select name="division">
             <option value="">-</option>
-            {karunyaDivisions.map((d) => <option value={d}>{d}</option>)}
+            {memberDivisions.map((d) => <option value={d}>{d}</option>)}
           </select>
         </label>
+        <label class="field"><span>Phone (optional)</span><input name="phone" type="tel" maxlength="20" placeholder="9876543210" /></label>
+        <label class="field"><span>Graduation year (optional)</span><input name="graduation_year" inputmode="numeric" maxlength="4" placeholder="2028" /></label>
         <div class="send">
           <button class="btn" type="submit">Add member</button>
-          <p class="muted note">Added as a member. Desk roles are assigned on Member roles (ITDA / President / Super) or via IR-HR preferences.</p>
         </div>
       </form>
     </div>
 
     {members.length > 0 && (
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Register no.</th><th>Role</th><th>Division</th></tr></thead>
-          <tbody>
-            {members.map((m) => (
-              <tr>
-                <td>{m.name}</td>
-                <td>{m.email}</td>
-                <td>{m.register_number || <span class="muted">-</span>}</td>
-                <td class="muted">{m.role}{m.email === me.email ? ' (you)' : ''}</td>
-                <td class="muted">{m.division || '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <>
+        <form class="filters" method="get" action="/portal/admin#members">
+          <label class="field"><span>Search</span><input name="q" value={memberQ} placeholder="Name, URK, email, phone" /></label>
+          <label class="field">
+            <span>Sort</span>
+            <select name="msort">
+              <option value="name" selected={memberSort === 'name'}>Name</option>
+              <option value="urk" selected={memberSort === 'urk'}>URK / register</option>
+              <option value="dept" selected={memberSort === 'dept'}>Department</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Division</span>
+            <select name="dept">
+              <option value="">All</option>
+              {rosterDepts.map((d) => <option value={d} selected={memberDept === d}>{d}</option>)}
+            </select>
+          </label>
+          <label class="field">
+            <span>Batch</span>
+            <select name="cohort">
+              <option value="">All</option>
+              {rosterCohorts.map((c) => <option value={c} selected={memberCohort === c}>{c === 'outstation' ? 'Outstation' : c}</option>)}
+            </select>
+          </label>
+          <div class="send"><button class="btn" type="submit">Apply</button>{(memberQ || memberDept || memberCohort || memberSort !== 'name') && <a class="link" href="/portal/admin#members">Clear</a>}</div>
+        </form>
+        <div class="table-wrap">
+          <table class="members-table">
+            <thead><tr><th>Name</th><th>Email</th><th>Register no.</th><th>Division</th><th>Phone</th><th>Grad. year</th></tr></thead>
+            <tbody>
+              {roster.length === 0 ? (
+                <tr><td colspan="6" class="muted">No members match those filters.</td></tr>
+              ) : roster.map((m) => (
+                <tr>
+                  <td>{m.name}</td>
+                  <td>{m.email}</td>
+                  <td>{m.register_number || <span class="muted">-</span>}</td>
+                  <td class="muted">{m.division || '—'}</td>
+                  <td>{m.phone || <span class="muted">-</span>}</td>
+                  <td>{m.graduation_year || <span class="muted">-</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </>
     )}
   </section>
 </Layout>
@@ -878,6 +944,10 @@ const zipJob = (o: Offer, list: Application[]) =>
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   th { text-align: left; font-weight: 500; color: var(--muted); }
   th, td { padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: top; }
+  .members-table th, .members-table td { white-space: normal; overflow-wrap: anywhere; }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: end; }
+  .filters .field { min-width: 10rem; }
+  .filters .send { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
   .docs, .proof { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
   .contact { display: grid; gap: var(--s-1); }
   .picked td { background: #2e7d4f14; }

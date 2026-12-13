@@ -10,9 +10,12 @@ import {
   isCoordinatorRole,
   parseAssignablePortfolio,
   parsePreferenceStatus,
+  portfolioLabel,
+  portfolios,
   preferenceStatusLabel,
   roles,
   type Member,
+  type Portfolio,
   type Role,
 } from '../../lib/members';
 
@@ -186,7 +189,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
                 <td>{p.preferences}</td>
                 <td>
                   {preferenceStatusLabel(parsePreferenceStatus(p.status) ?? 'submitted')}
-                  {p.assigned_portfolio ? <><br /><span class="muted">{p.assigned_portfolio}</span></> : null}
+                  {p.assigned_portfolio ? <><br /><span class="muted">{parseAssignablePortfolio(p.assigned_portfolio) ? assignablePortfolioLabel(parseAssignablePortfolio(p.assigned_portfolio)!) : p.assigned_portfolio}</span></> : null}
                 </td>
                 <td class="pref-acts">
                   <form method="post" class="assign">
@@ -219,7 +222,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([role, n]) => (
           <li class="tile">
-            <span class="muted">{role}</span>
+            <span class="muted">{portfolios.includes(role as Portfolio) ? portfolioLabel(role as Portfolio) : role}</span>
             <strong>{n}</strong>
           </li>
         ))}
@@ -227,9 +230,9 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 
     <p class="label">Coordinators / heads ({coordinators.length})</p>
     <p class="sort-links muted">
-      Sort by
+      <span>Sort by</span>
       <a class="link" href="/portal/hr?sort=portfolio" aria-current={sortBy === 'portfolio' ? 'page' : undefined}>portfolio</a>
-      ·
+      <span aria-hidden="true">·</span>
       <a class="link" href="/portal/hr?sort=name" aria-current={sortBy === 'name' ? 'page' : undefined}>name</a>
     </p>
     {coordinators.length === 0 && !failed ? (
@@ -245,7 +248,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
                 <td class="muted">{m.email}</td>
                 <td>{m.register_number || '-'}</td>
                 <td>{m.division || '-'}</td>
-                <td>{m.role === 'hr' ? 'IR-HR' : m.role === 'cma' ? 'Corporate & CMA' : m.role}</td>
+                <td>{portfolios.includes(m.role as Portfolio) ? portfolioLabel(m.role as Portfolio) : m.role}</td>
               </tr>
             ))}
           </tbody>
@@ -268,6 +271,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   .inline { display: inline; margin: 0; }
   .panel { border: 1px solid var(--line); padding: var(--s-4); }
   .panel summary { cursor: pointer; margin-bottom: var(--s-3); }
-  .sort-links { font-size: var(--fs-sm); margin: calc(var(--s-2) * -1) 0 var(--s-3); }
+  .sort-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.55rem; font-size: var(--fs-sm); margin: calc(var(--s-2) * -1) 0 var(--s-3); min-width: 0; overflow-wrap: anywhere; }
+  .sort-links a { white-space: nowrap; }
   .sort-links a[aria-current='page'] { font-weight: 600; text-decoration: underline; }
 </style>

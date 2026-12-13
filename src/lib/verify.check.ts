@@ -66,6 +66,11 @@ import {
   galleryCategories,
   checkEoi,
   workspaceTiles,
+  assignablePortfolios,
+  canonicalDivision,
+  cohortOf,
+  isCoordinatorRole,
+  parseAssignablePortfolio,
   portfolioLabel,
   portfolios,
   parseApplicationStatus,
@@ -130,6 +135,20 @@ assert.equal(canAccess('admin', 'itda'), false);
 assert.deepEqual([...portfolios], ['president', 'hr', 'admin', 'incoming', 'outgoing', 'pr', 'cma', 'finance', 'itda']);
 assert.equal(portfolioLabel('cma'), 'Corporate & CMA');
 assert.equal(portfolioLabel('hr'), 'IR-HR');
+assert.equal(portfolioLabel('itda'), 'IT-DA');
+assert.ok(!assignablePortfolios.includes('president' as never));
+assert.equal(parseAssignablePortfolio('president'), null);
+assert.equal(parseAssignablePortfolio('itda'), 'itda');
+assert.equal(isCoordinatorRole('super'), false);
+assert.equal(isCoordinatorRole('member'), false);
+assert.equal(isCoordinatorRole('faculty'), false);
+assert.equal(isCoordinatorRole('president'), true);
+assert.equal(isCoordinatorRole('itda'), true);
+assert.equal(cohortOf('URK24CS1001', 'a@karunya.edu.in'), 'URK24');
+assert.equal(cohortOf('PRK25ME1', 'a@karunya.edu.in'), 'PRK');
+assert.equal(cohortOf('RRK24CE1', 'a@karunya.edu.in'), 'RRK');
+assert.equal(cohortOf('URK24CS1', 'out@gmail.com'), 'outstation');
+assert.equal(canonicalDivision('Biotechnology'), 'Bio-Technology');
 assert.equal(parseItdaTemplateStatus('pending'), 'pending');
 assert.equal(parseItdaTemplateStatus('completed'), 'completed');
 assert.equal(parseItdaTemplateStatus('done'), null);
@@ -195,7 +214,7 @@ assert.equal(parseCompanyContactStatus('awaiting_callback'), 'awaiting_callback'
 assert.equal(parseCompanyContactStatus('nope'), null);
 assert.equal(companyContactStatusLabel('mail_sent'), 'Mail sent');
 {
-  const { attendanceSheetMonth, parseYearMonth } = await import('./attendanceSheet.ts');
+  const { attendanceSheetMonth, fillAttendancePdf, parseYearMonth } = await import('./attendanceSheet.ts');
   const sep = attendanceSheetMonth(2026, 9);
   assert.ok(sep);
   assert.equal(sep.monthLabel, 'September, 2026');
@@ -208,6 +227,12 @@ assert.equal(companyContactStatusLabel('mail_sent'), 'Mail sent');
   assert.equal(sep.right[2].weekend, 'Saturday');
   assert.equal(parseYearMonth('2026-09')?.month, 9);
   assert.equal(parseYearMonth('bad'), null);
+  const template = new Uint8Array(readFileSync(new URL('../../public/downloads/IAESTE-inbound-attendance-sheet.pdf', import.meta.url)));
+  const filled = await fillAttendancePdf(template, {
+    name: 'Test Intern', reg: 'K123', supervisor: 'Dr Rao', department: 'ME', year: 2026, month: 10,
+  });
+  assert.ok(filled.length > 1000);
+  assert.equal(String.fromCharCode(...filled.slice(0, 4)), '%PDF');
 }
 assert.equal(
   checkIncomingCandidate({
@@ -436,10 +461,16 @@ assert.deepEqual([...internshipModes], ['onsite', 'hybrid', 'remote']);
 // Spreadsheet import (Excel CSV with BOM, quotes, semicolons tolerated).
 const sheet = readMembers('\uFEFFName,Email,Register Number,Role\r\n"Mary, Asha",ASHA@karunya.edu.in,urk21cs1,admin\r\nRahul,rahul@gmail.com,,\r\nNo Role,nr@karunya.edu.in,,\r\nBad,b@karunya.edu.in,,king\r\n');
 assert.deepEqual(sheet.rows, [
-  { email: 'asha@karunya.edu.in', name: 'Mary, Asha', reg: 'URK21CS1', role: 'admin', division: null },
-  { email: 'nr@karunya.edu.in', name: 'No Role', reg: '', role: null, division: null },
+  { email: 'asha@karunya.edu.in', name: 'Mary, Asha', reg: 'URK21CS1', role: 'admin', division: null, phone: '', graduation_year: '' },
+  { email: 'rahul@gmail.com', name: 'Rahul', reg: '', role: null, division: null, phone: '', graduation_year: '' },
+  { email: 'nr@karunya.edu.in', name: 'No Role', reg: '', role: null, division: null, phone: '', graduation_year: '' },
 ]);
-assert.equal(sheet.errors.length, 2);
+assert.equal(sheet.errors.length, 1);
+const pool = readMembers('FIRST NAME,SECOND NAME,EMAIL ID,REGISTER NO.,COURSE NAME,MOBILE NO,YEAR OF COMPLETION\nFedora,Grace,fedora@karunya.edu.in,URK23AE1001,Aerospace Engineering,8825485495,2027\n');
+assert.equal(pool.rows[0]?.name, 'Fedora Grace');
+assert.equal(pool.rows[0]?.phone, '8825485495');
+assert.equal(pool.rows[0]?.graduation_year, '2027');
+assert.equal(pool.rows[0]?.division, 'Aerospace Engineering');
 assert.ok(readMembers('Email\nx@karunya.edu.in').errors[0].includes('Name'));
 
 assert.deepEqual(parseLinks('github.com/asha\nhttps://drive.google.com/drive/folders/x').links, ['https://github.com/asha', 'https://drive.google.com/drive/folders/x']);

@@ -32,7 +32,16 @@ export const roles: Role[] = [
   'itda',
   'super',
 ];
-export type Member = { email: string; name: string; register_number: string; role: Role; division: string; created_at: string };
+export type Member = {
+  email: string;
+  name: string;
+  register_number: string;
+  role: Role;
+  division: string;
+  phone: string;
+  graduation_year: string;
+  created_at: string;
+};
 
 /** Admin also opens Outgoing / Corporate & CMA / Incoming; Super opens everything. Faculty is only its own desk. */
 export const canAccess = (role: Role | null | undefined, p: Desk) =>
@@ -51,9 +60,9 @@ export const home = (role: Role) =>
 /** Only student members apply to outbound offers. Portfolio / faculty / super use their desks. */
 export const canApplyOffers = (role: Role | null | undefined) => role === 'member';
 
-/** Heads and faculty shown on the HR coordinators directory (not plain members). */
+/** LC portfolio heads on the HR directory (not members, super, or faculty). */
 export const isCoordinatorRole = (role: Role | null | undefined) =>
-  !!role && role !== 'member' && roles.includes(role);
+  !!role && (portfolios as readonly string[]).includes(role);
 
 export type NextStep = { title: string; href?: string; note?: string };
 
@@ -86,7 +95,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     president: [{ title: 'President', href: '/portal/president' }],
     pr: [{ title: 'Public Relations', href: '/portal/pr' }],
     finance: [{ title: 'Finance', href: '/portal/finance' }],
-    itda: [{ title: 'ITDA', href: '/portal/itda' }],
+    itda: [{ title: 'IT-DA', href: '/portal/itda' }],
     super: [
       { title: 'Admin', href: '/portal/admin' },
       { title: 'Email outbox', href: '/portal/admin/outbox' },
@@ -99,6 +108,8 @@ export const nextStepsFor = (role: Role): NextStep[] => {
 export const safeNext = (next: string | null | undefined) => (next && /^\/portal(\/|$|\?)/.test(next) && !next.startsWith('//') ? next : null);
 
 export const validEmail = (e: string) => new RegExp(`^[a-z0-9._%+-]+@${domain.replace(/\./g, '\\.')}$`).test(e);
+export const validAnyEmail = (e: string) => /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(e);
+export const isKarunyaEmail = (e: string) => e.trim().toLowerCase().endsWith(`@${domain}`);
 
 export type GoogleResult = { email: string; name: string } | { error: 'state' | 'failed' | 'domain' };
 
@@ -600,6 +611,47 @@ export const karunyaDivisions = [
   'Water Institute',
 ] as const;
 
+/** Extra course names from the membership pool sheet (Admin roster only). */
+export const extraMemberDivisions = [
+  'Computer Science with Artificial Intelligence',
+  'Robotics and Automation',
+  'Artificial Intelligence and Data Science',
+  'Information Security and Digital Forensics',
+  'Forensic Science',
+  'Psychology',
+  'Computer Engineering',
+  'Master of Business Administration',
+  'Computer Science and Media Productions',
+  'Media Production',
+] as const;
+export const memberDivisions = [...karunyaDivisions, ...extraMemberDivisions];
+
+const divisionAlias: Record<string, string> = {
+  biotechnology: 'Bio-Technology',
+  'food processing and engineering': 'Food Processing Technology',
+  'robotics and automation engineering': 'Robotics Engineering',
+  'data science and cybersecurity': 'Data Science and Cyber Security',
+  'computer science and technology': 'Computer Science and Engineering',
+  media: 'Media Production and Digital Marketing',
+};
+
+export function canonicalDivision(raw: string): string {
+  const t = raw.trim().replace(/\s+/g, ' ');
+  if (!t) return '';
+  const aliased = divisionAlias[t.toLowerCase()];
+  if (aliased) return aliased;
+  return memberDivisions.find((d) => d.toLowerCase() === t.toLowerCase()) ?? t;
+}
+
+export function cohortOf(reg: string, email: string): string {
+  if (email && !isKarunyaEmail(email)) return 'outstation';
+  const r = reg.trim().toUpperCase();
+  if (r.startsWith('PRK')) return 'PRK';
+  if (r.startsWith('RRK')) return 'RRK';
+  const m = r.match(/^URK(\d{2})/);
+  return m ? `URK${m[1]}` : '';
+}
+
 export const offerSources = ['exchange', 'global', 'global_fcfs'] as const;
 export type OfferSource = (typeof offerSources)[number];
 export const internshipModes = ['onsite', 'hybrid', 'remote'] as const;
@@ -805,9 +857,8 @@ export const parsePreferenceStatus = (raw: string | null | undefined): Preferenc
   preferenceStatuses.includes(raw as PreferenceStatus) ? (raw as PreferenceStatus) : null;
 export const preferenceStatusLabel = (s: PreferenceStatus) => (s === 'assigned' ? 'Assigned' : 'Submitted');
 
-/** Assignable desks from preference form (excludes member/super). Same order as desks nav. */
+/** Desks HR can assign coordinators to (President is the LC head, not a coordinator desk). */
 export const assignablePortfolios = [
-  'president',
   'hr',
   'admin',
   'incoming',
@@ -816,7 +867,6 @@ export const assignablePortfolios = [
   'cma',
   'finance',
   'itda',
-  'faculty',
 ] as const;
 export type AssignablePortfolio = (typeof assignablePortfolios)[number];
 export const parseAssignablePortfolio = (raw: string | null | undefined): AssignablePortfolio | null =>
@@ -828,11 +878,9 @@ export const assignablePortfolioLabel = (p: AssignablePortfolio) =>
     hr: 'IR-HR',
     cma: 'Corporate & CMA',
     incoming: 'Incoming',
-    president: 'President',
     pr: 'PR',
     finance: 'Finance',
-    faculty: 'Faculty',
-    itda: 'ITDA',
+    itda: 'IT-DA',
   })[p];
 
 /** Display name for an LC portfolio desk. */
@@ -846,7 +894,7 @@ export const portfolioLabel = (p: Portfolio) =>
     pr: 'PR',
     cma: 'Corporate & CMA',
     finance: 'Finance',
-    itda: 'ITDA',
+    itda: 'IT-DA',
   })[p];
 
 export const stipendStatusLabel = (s: StipendStatus) =>
@@ -870,7 +918,7 @@ export const workspaceTiles = [
   { id: 'pr', title: 'Public Relations', href: '/portal/pr', portfolio: 'pr' as const },
   { id: 'cma', title: 'Corporate & CMA', href: '/portal/cma', portfolio: 'cma' as const },
   { id: 'finance', title: 'Finance', href: '/portal/finance', portfolio: 'finance' as const },
-  { id: 'itda', title: 'ITDA', href: '/portal/itda', portfolio: 'itda' as const },
+  { id: 'itda', title: 'IT-DA', href: '/portal/itda', portfolio: 'itda' as const },
   { id: 'outbox', title: 'Email outbox', href: '/portal/admin/outbox', portfolio: 'admin' as const },
   { id: 'faculty', title: 'Faculty', href: '/portal/faculty', portfolio: 'faculty' as const, kind: 'faculty' as const },
 ] as const;
@@ -919,7 +967,15 @@ export function checkApplicant(input: ApplicantInput, today: string): { value?: 
 
 // ---------- spreadsheet import ----------
 
-export type MemberRow = { email: string; name: string; reg: string; role: Role | null; division: string | null };
+export type MemberRow = {
+  email: string;
+  name: string;
+  reg: string;
+  role: Role | null;
+  division: string | null;
+  phone: string;
+  graduation_year: string;
+};
 
 /** RFC 4180-style CSV (quoted fields, "" escapes, CRLF), as saved by Excel or Google Sheets. */
 export function parseCsv(text: string): string[][] {
@@ -943,34 +999,52 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((v) => v.trim()));
 }
 
-/** Members from a spreadsheet: Name, Email; optional Register number, Role, Division. */
+/** Members from a spreadsheet: Name + Email, or the membership-pool First/Second name columns. */
 export function readMembers(text: string): { rows: MemberRow[]; errors: string[] } {
-  const [header, ...data] = parseCsv(text);
-  if (!header) return { rows: [], errors: ['The file is empty.'] };
+  const parsed = parseCsv(text);
+  const headerAt = parsed.findIndex((r) => r.some((c) => /e-?mail/i.test(c.trim())));
+  if (headerAt < 0) return { rows: [], errors: ['The first row must have column titles, including "Name" and "Email".'] };
+  const header = parsed[headerAt];
+  const data = parsed.slice(headerAt + 1);
   const col = (re: RegExp) => header.findIndex((h) => re.test(h.trim()));
   const at = {
     name: col(/^(full\s*)?name$/i),
+    first: col(/^first\s*name$/i),
+    second: col(/^second\s*name$/i),
     email: col(/e-?mail/i),
     reg: col(/reg/i),
     role: col(/^(role|portfolio)$/i),
-    division: col(/^division$/i),
+    division: col(/^(division|course(\s*name)?)$/i),
+    phone: col(/^(mobile|phone|contact)/i),
+    year: col(/year of completion|graduation/i),
   };
-  if (at.email < 0 || at.name < 0) return { rows: [], errors: ['The first row must have column titles, including "Name" and "Email".'] };
+  if (at.email < 0 || (at.name < 0 && at.first < 0))
+    return { rows: [], errors: ['The first row must have column titles, including "Name" and "Email".'] };
 
   const rows: MemberRow[] = [], errors: string[] = [];
   data.forEach((r, i) => {
-    const line = i + 2;
+    const line = headerAt + i + 2;
     const email = (r[at.email] ?? '').trim().toLowerCase();
-    const name = (r[at.name] ?? '').trim().slice(0, 100);
-    const reg = at.reg >= 0 ? (r[at.reg] ?? '').trim().toUpperCase().slice(0, 15) : '';
+    const joined = [r[at.first] ?? '', r[at.second] ?? ''].map((s) => s.trim()).filter(Boolean).join(' ');
+    const name = (at.name >= 0 ? (r[at.name] ?? '').trim() : joined).replace(/\s+/g, ' ').slice(0, 100);
+    const reg = at.reg >= 0 ? (r[at.reg] ?? '').trim().toUpperCase().slice(0, 20) : '';
     const rawRole = at.role >= 0 ? (r[at.role] ?? '').trim().toLowerCase() : '';
     const rawDiv = at.division >= 0 ? (r[at.division] ?? '').trim() : '';
-    if (!validEmail(email)) return void errors.push(`Row ${line}: "${email || '(empty)'}" isn't a @${domain} email.`);
+    const phone = at.phone >= 0 ? (r[at.phone] ?? '').trim().replace(/[\s()-]/g, '').slice(0, 20) : '';
+    const year = at.year >= 0 ? (r[at.year] ?? '').trim().slice(0, 4) : '';
+    if (!email && !name) return;
+    if (!validAnyEmail(email)) return void errors.push(`Row ${line}: "${email || '(empty)'}" isn't a valid email.`);
     if (!name) return void errors.push(`Row ${line}: name is missing.`);
     if (rawRole && !roles.includes(rawRole as Role)) return void errors.push(`Row ${line}: role "${rawRole}" should be one of ${roles.join(', ')}.`);
-    if (rawDiv && !karunyaDivisions.includes(rawDiv as (typeof karunyaDivisions)[number]))
-      return void errors.push(`Row ${line}: division "${rawDiv}" isn't on the Karunya division list.`);
-    rows.push({ email, name, reg, role: (rawRole as Role) || null, division: at.division >= 0 ? rawDiv : null });
+    rows.push({
+      email,
+      name,
+      reg,
+      role: (rawRole as Role) || null,
+      division: at.division >= 0 ? canonicalDivision(rawDiv) : null,
+      phone,
+      graduation_year: /^\d{4}$/.test(year) ? year : '',
+    });
   });
   return { rows, errors };
 }
