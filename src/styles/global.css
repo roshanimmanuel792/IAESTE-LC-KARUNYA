@@ -23,8 +23,8 @@
   --fs-base: 1rem;
   --fs-md: clamp(1.0625rem, 1rem + 0.35vw, 1.3125rem);
   --fs-lg: clamp(1.5rem, 1.15rem + 1.3vw, 2.375rem);
-  --fs-xl: clamp(2.25rem, 1.4rem + 3.4vw, 4.5rem);
-  --fs-2xl: clamp(2.75rem, 1.2rem + 6vw, 7.5rem);
+  --fs-xl: clamp(1.75rem, 1.05rem + 4.2vw, 4.5rem);
+  --fs-2xl: clamp(2.1rem, 1rem + 6vw, 7.5rem);
 
   --s-1: 0.25rem;
   --s-2: 0.5rem;
@@ -109,7 +109,7 @@ img { height: auto; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
 ul, ol { list-style: none; padding: 0; }
-h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 500; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
+h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 500; line-height: 1.12; letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: break-word; }
 p { text-wrap: pretty; }
 ::selection { background: var(--accent); color: #fff; }
 
@@ -129,7 +129,7 @@ p { text-wrap: pretty; }
 }
 
 /* ─── Layout ─────────────────────────────────────────── */
-.container { width: 100%; max-width: var(--max); margin-inline: auto; padding-inline: var(--gutter); }
+.container { width: 100%; max-width: var(--max); margin-inline: auto; padding-inline: var(--gutter); min-width: 0; }
 .section { padding-block: var(--section); }
 [data-theme='dark'] { background: var(--ink); color: var(--on-ink); --muted: var(--on-ink-muted); --line: var(--line-ink); }
 
@@ -169,7 +169,7 @@ main:has(.portal-nav) > .container.section-tight:last-of-type { padding-bottom: 
   font-size: var(--fs-xs); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase;
   color: var(--muted);
 }
-.display, .h1, .h2 { font-family: var(--font-display); font-weight: 500; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
+.display, .h1, .h2 { font-family: var(--font-display); font-weight: 500; line-height: 1.12; letter-spacing: -0.035em; text-wrap: balance; overflow-wrap: break-word; min-width: 0; max-width: 100%; }
 .display { font-size: var(--fs-2xl); }
 .h1 { font-size: var(--fs-xl); }
 .h2 { font-size: var(--fs-lg); letter-spacing: -0.025em; line-height: 1.1; }
@@ -256,6 +256,7 @@ td.actions > * + * {
    so no-JS and reduced-motion users always see final content. */
 html.motion [data-reveal],
 html.motion [data-hero] { opacity: 0; }
+[data-hero="title"] { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 html.motion [data-mask] { clip-path: inset(100% 0 0 0); }
 
 /* ─── Page transitions (View Transitions API) ────────── */

@@ -51,7 +51,7 @@ const { compact = false } = Astro.props;
 <style>
   .footer { padding-block: clamp(4rem, 8vw, 7rem) var(--s-6); }
   .footer.compact { padding-block: var(--s-7) var(--s-6); margin-top: var(--s-8); }
-  .headline { margin: var(--s-4) 0 var(--s-6); max-width: 14ch; }
+  .headline { margin: var(--s-4) 0 var(--s-6); max-width: min(14ch, 100%); overflow-wrap: break-word; min-width: 0; }
   .cols {
     display: grid; gap: var(--s-7) var(--s-5); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
     margin-top: var(--s-8); padding-top: var(--s-6); border-top: 1px solid var(--line);

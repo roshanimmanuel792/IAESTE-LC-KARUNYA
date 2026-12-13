@@ -34,7 +34,7 @@ function hero() {
   tl.fromTo(q('media'), { opacity: 0, scale: 1.08 }, { opacity: 1, scale: 1, duration: 1.8 }, 0);
   q('title').forEach((el) => {
     gsap.set(el, { opacity: 1 });
-    const split = SplitText.create(el, { type: 'lines', mask: 'lines' });
+    const split = SplitText.create(el, { type: 'lines', mask: 'lines', autoSplit: true });
     tl.from(split.lines, { yPercent: 110, duration: dur.slow, stagger: 0.09 }, 0.15);
   });
   tl.fromTo(q('text'), { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: dur.slow }, 0.5)

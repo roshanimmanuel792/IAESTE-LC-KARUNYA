@@ -277,7 +277,7 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numer
     position: relative; display: grid; align-content: end; gap: var(--s-5);
     padding-top: calc(var(--header-h) + var(--s-7)); padding-bottom: var(--s-7);
   }
-  .hero h1 { max-width: 11ch; font-size: min(var(--fs-2xl), 11svh); } /* short viewports (browser chrome) shouldn't push the headline up */
+  .hero h1 { max-width: min(11ch, 100%); min-width: 0; overflow-wrap: anywhere; font-size: min(var(--fs-2xl), 11svh); } /* short viewports (browser chrome) shouldn't push the headline up */
   .hero .lede { color: rgb(242 241 236 / 0.85); }
   .hero .label { color: rgb(242 241 236 / 0.85); }
   .hero-foot { display: grid; gap: var(--s-6); align-items: end; }
@@ -319,7 +319,7 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numer
     background: linear-gradient(180deg, transparent, rgb(15 15 14 / 0.8));
   }
   .statement .container { display: grid; gap: var(--s-4); }
-  .statement .h1 { max-width: 18ch; }
+  .statement .h1 { max-width: min(18ch, 100%); }
   .statement .label { color: var(--on-ink-muted); }
 
   :global(html.motion) .mission { height: 220svh; padding: 0; }

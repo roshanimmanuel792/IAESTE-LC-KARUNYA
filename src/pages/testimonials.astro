@@ -271,7 +271,7 @@ const countries = [...new Set(testimonials.map((t) => t.country))];
   /* CTA */
   .next-grid { display: grid; gap: var(--s-7); align-items: end; }
   @media (min-width: 64rem) { .next-grid { grid-template-columns: 7fr 5fr; } }
-  .next .display { max-width: 12ch; }
+  .next .display { max-width: min(12ch, 100%); overflow-wrap: anywhere; min-width: 0; }
   .next-actions { display: grid; gap: var(--s-5); }
   .next .lede { color: var(--on-ink-muted); }
   .buttons { display: flex; flex-wrap: wrap; gap: var(--s-3); }
