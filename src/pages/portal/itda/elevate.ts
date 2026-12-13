@@ -1,9 +1,10 @@
-export const prerender = false;
 import type { APIRoute } from 'astro';
+import { itdaUnlockMatches } from '../../../lib/auth';
 import { db, writeAudit } from '../../../lib/db';
-import { SUPER_UNLOCK_KEYWORD } from '../../../lib/offerForm';
 
-/** ITDA types `rolesuper` on the desk page → promote that account to super. */
+export const prerender = false;
+
+/** ITDA types the unlock secret on the desk; it lives in `ITDA_SUPER_UNLOCK`, not the repo. */
 export const POST: APIRoute = async ({ request, locals }) => {
   const me = locals.member;
   if (!me || me.role !== 'itda') return new Response('Forbidden', { status: 403 });
@@ -18,10 +19,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
     keyword = String(form.get('keyword') ?? '');
   }
 
-  if (keyword.trim().toLowerCase() !== SUPER_UNLOCK_KEYWORD) {
+  if (!itdaUnlockMatches(keyword)) {
     return new Response(JSON.stringify({ ok: false, error: 'bad_keyword' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
     });
   }
 
@@ -31,7 +32,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     actorName: me.name,
     action: 'itda_super_unlock',
     entity: me.email,
-    detail: 'rolesuper',
+    detail: 'self',
     ip: request.headers.get('cf-connecting-ip') ?? '',
   });
 

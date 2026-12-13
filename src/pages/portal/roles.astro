@@ -3,15 +3,15 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { roles, type Member, type Role } from '../../lib/auth';
+import { type Member, type Role } from '../../lib/auth';
 import { db, writeAudit, writeNotification } from '../../lib/db';
-import { karunyaDivisions } from '../../lib/members';
+import { assignableRolesFor, canEditMemberRole, karunyaDivisions, portfolioLabel, portfolios, type Portfolio } from '../../lib/members';
 import { canManageMemberRoles } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
 if (!canManageMemberRoles(me.role)) return new Response('Not found', { status: 404 });
 
-const isSuper = me.role === 'super';
+const allowedRoles = assignableRolesFor(me.role);
 const errors: string[] = [];
 const messages: Record<string, string> = {
   updated: 'Role updated.',
@@ -21,20 +21,19 @@ const messages: Record<string, string> = {
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const get = (k: string, max = 100) => String(form.get(k) ?? '').trim().slice(0, max);
-  const touchesSuper = async (email: string, role?: string) =>
-    role === 'super' || (await db().prepare('SELECT role FROM members WHERE email = ?').bind(email).first<{ role: Role }>())?.role === 'super';
-
   if (form.get('intent') === 'member-role' || form.get('intent') === 'member-remove') {
     const email = get('email', 200).toLowerCase();
     const role = get('role', 40) as Role;
     const division = get('division', 80);
     const removing = form.get('intent') === 'member-remove';
+    const target = await db().prepare('SELECT role FROM members WHERE email = ?').bind(email).first<{ role: Role }>();
     if (email === me.email) errors.push("You can't change or remove your own account.");
-    else if (!removing && !roles.includes(role)) errors.push('Choose a valid role.');
+    else if (!target) errors.push('Member not found.');
+    else if (!removing && !allowedRoles.includes(role)) errors.push('You cannot assign that desk.');
     else if (!removing && division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number]))
       errors.push('Choose a valid division.');
-    else if (!isSuper && (await touchesSuper(email, removing ? undefined : role)))
-      errors.push('Only a super account can change or remove super members.');
+    else if (!canEditMemberRole(me.role, target.role, removing ? 'remove' : role))
+      errors.push('Only a super account can assign or remove Super, and ITDA cannot assign President.');
     else {
       await (removing
         ? db().prepare('DELETE FROM members WHERE email = ?').bind(email)
@@ -71,7 +70,8 @@ try {
   failed = true;
 }
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
-const roleLabel = (r: string) => (r === 'hr' ? 'IR-HR' : r === 'cma' ? 'Corporate & CMA' : r);
+const roleLabel = (r: string) =>
+  r === 'super' ? 'Super' : portfolios.includes(r as Portfolio) ? portfolioLabel(r as Portfolio) : r;
 ---
 
 <Layout title="Member roles">
@@ -80,7 +80,7 @@ const roleLabel = (r: string) => (r === 'hr' ? 'IR-HR' : r === 'cma' ? 'Corporat
   </PageIntro>
 
   <section class="container stack section-tight">
-    <p class="muted note">ITDA, President, and Super only. Admin cannot change roles from the Admin desk.</p>
+    <p class="muted note">ITDA assigns portfolio desks only. President and Super are not granted from the ITDA desk.</p>
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
     {failed && <p class="notice notice--error" role="alert">Could not load members.</p>}
     {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
@@ -91,7 +91,7 @@ const roleLabel = (r: string) => (r === 'hr' ? 'IR-HR' : r === 'cma' ? 'Corporat
           <thead><tr><th>Name</th><th>Email</th><th>Register no.</th><th>Role / division</th><th></th></tr></thead>
           <tbody>
             {members.map((m) => {
-              const locked = m.email === me.email || (!isSuper && m.role === 'super');
+              const locked = m.email === me.email || !canEditMemberRole(me.role, m.role);
               return (
                 <tr>
                   <td>{m.name}</td>
@@ -105,8 +105,8 @@ const roleLabel = (r: string) => (r === 'hr' ? 'IR-HR' : r === 'cma' ? 'Corporat
                         <input type="hidden" name="intent" value="member-role" />
                         <input type="hidden" name="email" value={m.email} />
                         <select name="role" aria-label={`Role for ${m.name}`}>
-                          {roles.filter((r) => isSuper || r !== 'super').map((r) => (
-                            <option value={r} selected={r === m.role}>{r === 'hr' ? 'IR-HR' : r === 'cma' ? 'Corporate & CMA' : r}</option>
+                          {allowedRoles.map((r) => (
+                            <option value={r} selected={r === m.role}>{roleLabel(r)}</option>
                           ))}
                         </select>
                         <select name="division" aria-label={`Division for ${m.name}`}>

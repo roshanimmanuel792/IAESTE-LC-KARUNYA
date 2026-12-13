@@ -60,6 +60,22 @@ export const home = (role: Role) =>
 /** Only student members apply to outbound offers. Portfolio / faculty / super use their desks. */
 export const canApplyOffers = (role: Role | null | undefined) => role === 'member';
 
+/** Roles this actor may set on someone else. ITDA cannot grant President or Super. */
+export function assignableRolesFor(actor: Role): Role[] {
+  if (actor === 'super') return [...roles];
+  if (actor === 'president') return roles.filter((r) => r !== 'super');
+  if (actor === 'itda') return roles.filter((r) => r !== 'super' && r !== 'president');
+  return [];
+}
+
+/** Whether this actor may change or remove that member. Super is only editable by Super. */
+export function canEditMemberRole(actor: Role, target: Role, next?: Role | 'remove'): boolean {
+  if (actor === 'super') return true;
+  if (target === 'super' || next === 'super') return false;
+  if (actor === 'itda' && (target === 'president' || next === 'president')) return false;
+  return actor === 'president' || actor === 'itda';
+}
+
 /** LC portfolio heads on the HR directory (not members, super, or faculty). */
 export const isCoordinatorRole = (role: Role | null | undefined) =>
   !!role && (portfolios as readonly string[]).includes(role);

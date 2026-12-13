@@ -6,7 +6,11 @@ import PortalNav from '../../components/PortalNav.astro';
 import { canAccess, workspaceTiles } from '../../lib/members';
 
 const member = Astro.locals.member!;
-const visible = workspaceTiles.filter((t) => !('portfolio' in t) || canAccess(member.role, t.portfolio));
+const visible = workspaceTiles.filter((t) => {
+  if (!('portfolio' in t)) return true;
+  if (t.portfolio === 'president' && member.role !== 'president' && member.role !== 'super') return false;
+  return canAccess(member.role, t.portfolio);
+});
 const deskTiles = visible.filter((t) => !('kind' in t && t.kind === 'faculty'));
 const facultyTiles = visible.filter((t) => 'kind' in t && t.kind === 'faculty');
 ---

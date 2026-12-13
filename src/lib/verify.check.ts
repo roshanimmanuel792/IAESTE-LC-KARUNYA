@@ -67,6 +67,8 @@ import {
   checkEoi,
   workspaceTiles,
   assignablePortfolios,
+  assignableRolesFor,
+  canEditMemberRole,
   canonicalDivision,
   cohortOf,
   isCoordinatorRole,
@@ -132,6 +134,7 @@ assert.equal(home('itda'), '/portal/itda');
 assert.equal(canAccess('itda', 'itda'), true);
 assert.equal(canAccess('member', 'itda'), false);
 assert.equal(canAccess('admin', 'itda'), false);
+assert.equal(canAccess('itda', 'president'), false);
 assert.deepEqual([...portfolios], ['president', 'hr', 'admin', 'incoming', 'outgoing', 'pr', 'cma', 'finance', 'itda']);
 assert.equal(portfolioLabel('cma'), 'Corporate & CMA');
 assert.equal(portfolioLabel('hr'), 'IR-HR');
@@ -586,5 +589,19 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(canManageMemberRoles('president'), true);
   assert.equal(canManageMemberRoles('super'), true);
 }
+assert.ok(!assignableRolesFor('itda').includes('super'));
+assert.ok(!assignableRolesFor('itda').includes('president'));
+assert.ok(assignableRolesFor('itda').includes('itda'));
+assert.ok(assignableRolesFor('president').includes('president'));
+assert.ok(!assignableRolesFor('president').includes('super'));
+assert.ok(assignableRolesFor('super').includes('super'));
+assert.equal(canEditMemberRole('itda', 'member', 'super'), false);
+assert.equal(canEditMemberRole('itda', 'member', 'president'), false);
+assert.equal(canEditMemberRole('itda', 'president', 'itda'), false);
+assert.equal(canEditMemberRole('itda', 'super', 'member'), false);
+assert.equal(canEditMemberRole('itda', 'member', 'hr'), true);
+assert.equal(canEditMemberRole('president', 'member', 'itda'), true);
+assert.equal(canEditMemberRole('president', 'super', 'member'), false);
+assert.equal(canEditMemberRole('super', 'itda', 'super'), true);
 
 console.log('verify: all checks passed');
