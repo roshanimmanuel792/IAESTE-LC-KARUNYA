@@ -22,6 +22,8 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
   class="link notify-open"
   type="button"
   data-open-notifications
+  data-notify-email={member.email}
+  data-notify-unread={unread}
   aria-controls="portal-notifications"
   aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
 >
@@ -86,9 +88,86 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
 </div>
 
 <script>
+  let chimePending = false;
+
+  function playNotifyChime() {
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const run = () => {
+        const now = ctx.currentTime;
+        const tone = (freq: number, start: number, dur: number) => {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.value = freq;
+          g.gain.setValueAtTime(0.0001, start);
+          g.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(start);
+          o.stop(start + dur + 0.02);
+        };
+        tone(880, now, 0.12);
+        tone(1174.7, now + 0.1, 0.18);
+        window.setTimeout(() => void ctx.close(), 500);
+      };
+      if (ctx.state === 'suspended') {
+        chimePending = true;
+        void ctx.resume().then(() => {
+          if (ctx.state === 'running') {
+            chimePending = false;
+            run();
+          }
+        }).catch(() => {
+          chimePending = true;
+        });
+        return;
+      }
+      run();
+    } catch {
+      chimePending = true;
+    }
+  }
+
+  function alertNotifications(btn: HTMLElement, unread: number) {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) {
+      btn.classList.remove('is-alerting');
+      void btn.offsetWidth;
+      btn.classList.add('is-alerting');
+      window.setTimeout(() => btn.classList.remove('is-alerting'), 1200);
+    }
+    if (unread > 0) playNotifyChime();
+  }
+
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      if (!chimePending) return;
+      chimePending = false;
+      playNotifyChime();
+    },
+    { capture: true },
+  );
+
   function bindNotifications() {
     const root = document.getElementById('portal-notifications');
-    if (!root) return;
+    const btn = document.querySelector<HTMLElement>('[data-open-notifications]');
+    if (!root || !btn) return;
+
+    const email = btn.dataset.notifyEmail ?? '';
+    const unread = Number(btn.dataset.notifyUnread ?? 0);
+    const countKey = `portal-notify-unread:${email}`;
+    const sessionKey = `portal-notify-session:${email}`;
+    const prev = Number(sessionStorage.getItem(countKey) ?? '-1');
+    const firstInSession = !sessionStorage.getItem(sessionKey);
+    sessionStorage.setItem(sessionKey, '1');
+    if (unread > 0 && (firstInSession || unread > prev)) alertNotifications(btn, unread);
+    sessionStorage.setItem(countKey, String(unread));
+
     const open = () => {
       root.hidden = false;
       root.classList.add('is-open');
@@ -99,13 +178,11 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
       root.classList.remove('is-open');
       document.body.style.overflow = '';
     };
-    document.querySelectorAll<HTMLElement>('[data-open-notifications]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        open();
-      });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      open();
     });
-    root.querySelectorAll<HTMLElement>('[data-close-notifications]').forEach((btn) => btn.addEventListener('click', close));
+    root.querySelectorAll<HTMLElement>('[data-close-notifications]').forEach((el) => el.addEventListener('click', close));
     if (root.classList.contains('is-open')) open();
   }
   document.addEventListener('keydown', (e) => {
@@ -124,6 +201,28 @@ const openNotify = Astro.url.searchParams.get('notify') === '1';
     display: inline-flex; align-items: center; gap: var(--s-2);
     font: inherit; font-size: var(--fs-sm); color: inherit; cursor: pointer;
     background: none; border: 0; padding: 0;
+  }
+  .notify-open.is-alerting .notify-badge {
+    animation: notify-pop 1.1s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  .notify-open.is-alerting {
+    animation: notify-nudge 1.1s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+  @keyframes notify-nudge {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-0.2rem); }
+    40% { transform: translateX(0.2rem); }
+    60% { transform: translateX(-0.12rem); }
+    80% { transform: translateX(0.08rem); }
+  }
+  @keyframes notify-pop {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+    35% { transform: scale(1.18); box-shadow: 0 0 0 0.55rem color-mix(in srgb, var(--accent) 0%, transparent); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .notify-open.is-alerting,
+    .notify-open.is-alerting .notify-badge { animation: none; }
   }
   .notify-badge {
     display: inline-grid; place-items: center;
