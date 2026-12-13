@@ -43,6 +43,6 @@ const next = programs[(i + 1) % programs.length];
   .facts dd { font-size: var(--fs-md); }
   .body { font-size: var(--fs-md); max-width: 40rem; }
   .next { display: grid; gap: var(--s-4); padding-block: var(--s-8) var(--section); border-top: 1px solid var(--line); }
-  .next-title { font-size: var(--fs-xl); transition: color var(--dur-base) var(--ease-out); }
+  .next-title { font-size: var(--fs-xl); overflow-wrap: anywhere; min-width: 0; max-width: 100%; transition: color var(--dur-base) var(--ease-out); }
   .next:hover .next-title { color: var(--accent); }
 </style>

@@ -130,6 +130,7 @@ p { text-wrap: pretty; }
 
 /* ─── Layout ─────────────────────────────────────────── */
 .container { width: 100%; max-width: var(--max); margin-inline: auto; padding-inline: var(--gutter); min-width: 0; }
+.container > * { min-width: 0; }
 .section { padding-block: var(--section); }
 [data-theme='dark'] { background: var(--ink); color: var(--on-ink); --muted: var(--on-ink-muted); --line: var(--line-ink); }
 

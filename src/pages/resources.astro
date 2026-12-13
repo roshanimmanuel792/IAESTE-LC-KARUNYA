@@ -73,7 +73,8 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numer
   .drive { margin-bottom: var(--section); }
   .drive-grid { display: grid; gap: var(--s-8); align-items: center; }
   @media (min-width: 64rem) { .drive-grid { grid-template-columns: 4fr 7fr; } }
-  .drive-copy { display: grid; gap: var(--s-5); }
+  .drive-copy { display: grid; gap: var(--s-5); min-width: 0; }
+  .drive-copy .h1 { overflow-wrap: anywhere; }
   .drive .lede { color: var(--on-ink-muted); }
   .drive-steps { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
   .drive-steps li { display: flex; gap: var(--s-4); align-items: baseline; padding-bottom: var(--s-3); border-bottom: 1px solid var(--line-ink); }
