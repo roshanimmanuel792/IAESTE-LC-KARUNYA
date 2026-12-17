@@ -23,7 +23,7 @@ import {
 const member = Astro.locals.member!;
 const messages: Record<string, string> = {
   saved: 'Offer saved as draft.',
-  submitted: 'Offer submitted for Admin review.',
+  submitted: 'Offer published.',
 };
 
 const errors: string[] = [];
@@ -81,7 +81,8 @@ if (Astro.request.method === 'POST') {
       errors.push('This offer is locked for faculty edits. Contact Admin if you need a change.');
     } else {
       const status = parseFacultySettableStatus(get('status', 40)) ?? 'draft';
-      const campaignId = get('campaign_id', 36) || existing?.campaign_id || '';
+      // Faculty does not pick a window — bind to the open one (or keep the draft’s window).
+      const campaignId = existing?.campaign_id || openCampaigns[0]?.id || '';
       const campaign = openCampaigns.find((c) => c.id === campaignId) ?? campaigns.find((c) => c.id === campaignId);
       const months = form.getAll('preferred_months').map((v) => String(v).trim()).filter(Boolean);
       const checked = checkFacultyOfferForm({
@@ -123,9 +124,9 @@ if (Astro.request.method === 'POST') {
       values.status = status;
       values.campaign_id = campaignId;
       errors.push(...checked.errors);
-      if (!campaignId || !campaign) errors.push('Choose an open offer generation window.');
-      else if (!isCampaignOpenNow(campaign) && !existing) errors.push('That offer generation window is not open for new submissions.');
-      else if (!existing && openCampaigns.length === 0) errors.push('Offer generation is not open right now. Admin opens it.');
+      if (!existing && openCampaigns.length === 0) errors.push('Offer generation is not open right now. Admin opens it.');
+      else if (!campaignId || !campaign) errors.push('No offer generation window is available.');
+      else if (!isCampaignOpenNow(campaign) && !existing) errors.push('Offer generation is not open for new submissions.');
 
       if (!errors.length && checked.value) {
         const v = checked.value;
@@ -256,8 +257,19 @@ if (editing && facultyMayEditOffer(editing.status) && Astro.request.method !== '
 if (!values.campaign_id && openCampaigns[0]) values.campaign_id = openCampaigns[0].id;
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 const canSubmitNew = openCampaigns.length > 0;
-const selectedCampaign = openCampaigns.find((c) => c.id === values.campaign_id) ?? openCampaigns[0];
+const selectedCampaign =
+  campaigns.find((c) => c.id === values.campaign_id) ?? openCampaigns[0] ?? null;
 const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || campaigns[0]?.academic_year || '');
+const withCurrent = (opts: readonly string[], current: string) =>
+  current && !opts.includes(current) ? [current, ...opts] : [...opts];
+const researchOptions = withCurrent(facultyResearchSuggestions, values.field_of_research);
+// Fixed order — never reshuffle while choosing (avoids “preview keeps changing”).
+const skillOptions = withCurrent(
+  facultyOfferSkills,
+  [values.skill_primary, values.skill_secondary, values.skill_tertiary].find(
+    (s) => s && !(facultyOfferSkills as readonly string[]).includes(s),
+  ) || '',
+);
 ---
 
 <Layout title="Offer generation">
@@ -283,18 +295,15 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
         {editId && <input type="hidden" name="id" value={editId} />}
         {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
 
-        <label class="field">
-          <span>Offer generation window</span>
-          <select name="campaign_id" required>
-            <option value="">-</option>
-            {(editId ? campaigns : openCampaigns).map((c) => (
-              <option value={c.id} selected={c.id === values.campaign_id}>
-                {c.title} · {c.academic_year}{isCampaignOpenNow(c) ? ' · open' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        {selectedCampaign?.introduction && <p class="muted">{selectedCampaign.introduction}</p>}
+        {selectedCampaign ? (
+          <div class="window-meta">
+            <p class="window-title"><strong>{selectedCampaign.title}</strong></p>
+            <p class="muted">{selectedCampaign.academic_year}</p>
+            {selectedCampaign.introduction && <p class="muted">{selectedCampaign.introduction}</p>}
+          </div>
+        ) : (
+          <p class="notice">No open offer generation window.</p>
+        )}
 
         <div class="row">
           <label class="field">
@@ -313,7 +322,7 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
           </label>
           <label class="field">
             <span>Division</span>
-            <select name="division" required>
+            <select name="division" required autocomplete="off">
               <option value="">-</option>
               {facultyFormDivisions.map((d) => <option value={d} selected={d === values.division}>{d}</option>)}
             </select>
@@ -339,11 +348,13 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
         </label>
         <label class="field">
           <span>Field of research</span>
-          <input name="field_of_research" required maxlength="200" list="research-suggestions" value={values.field_of_research} placeholder="Align with facilities available for the intern" />
-          <datalist id="research-suggestions">
-            {facultyResearchSuggestions.map((r) => <option value={r} />)}
-          </datalist>
-          <span class="hint">You may choose any field that our institute can support for the intern’s work.</span>
+          <select name="field_of_research" required autocomplete="off">
+            <option value="">-</option>
+            {researchOptions.map((r) => (
+              <option value={r} selected={r === values.field_of_research}>{r}</option>
+            ))}
+          </select>
+          <span class="hint">Pick the field that matches facilities available for the intern’s work.</span>
         </label>
         <div class="row">
           <label class="field">
@@ -387,20 +398,32 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
         <div class="row">
           <label class="field">
             <span>Foremost technical skill</span>
-            <input name="skill_primary" required maxlength="120" list="skill-list" value={values.skill_primary} />
+            <select name="skill_primary" required autocomplete="off">
+              <option value="">-</option>
+              {skillOptions.map((s) => (
+                <option value={s} selected={s === values.skill_primary}>{s}</option>
+              ))}
+            </select>
           </label>
           <label class="field">
             <span>Secondary technical skill</span>
-            <input name="skill_secondary" required maxlength="120" list="skill-list" value={values.skill_secondary} />
+            <select name="skill_secondary" required autocomplete="off">
+              <option value="">-</option>
+              {skillOptions.map((s) => (
+                <option value={s} selected={s === values.skill_secondary}>{s}</option>
+              ))}
+            </select>
           </label>
           <label class="field">
             <span>One more secondary skill</span>
-            <input name="skill_tertiary" required maxlength="120" list="skill-list" value={values.skill_tertiary} />
+            <select name="skill_tertiary" required autocomplete="off">
+              <option value="">-</option>
+              {skillOptions.map((s) => (
+                <option value={s} selected={s === values.skill_tertiary}>{s}</option>
+              ))}
+            </select>
           </label>
         </div>
-        <datalist id="skill-list">
-          {facultyOfferSkills.map((s) => <option value={s} />)}
-        </datalist>
         <label class="field">
           <span>Preferable time for contacting the faculty</span>
           <input name="contact_time" maxlength="200" value={values.contact_time} placeholder="e.g. After 5 PM at my office" />
@@ -409,7 +432,7 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
           <span>Save as</span>
           <select name="status">
             {facultySettableStatuses.map((s) => (
-              <option value={s} selected={s === values.status}>{s === 'draft' ? 'Draft (keep editing)' : 'Submit for Admin review'}</option>
+              <option value={s} selected={s === values.status}>{s === 'draft' ? 'Draft (keep editing)' : 'Published'}</option>
             ))}
           </select>
         </label>
@@ -468,6 +491,8 @@ const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || ca
   .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); }
   .field input, .field textarea, .field select { font: inherit; }
   .hint { color: color-mix(in srgb, var(--ink) 55%, transparent); font-size: 0.85em; }
+  .window-meta { display: flex; flex-direction: column; gap: 0.25rem; }
+  .window-title { margin: 0; font-size: var(--fs-base); }
   .months .checks { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
   .months .check {
     display: inline-flex; gap: 0.6rem; align-items: center;

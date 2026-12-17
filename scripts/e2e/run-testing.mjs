@@ -340,9 +340,8 @@ async function main() {
       const st = await expectOk(page, '/portal/incoming');
       note('A5.faculty-blocked', st === 404 ? 'pass' : 'fail', `status ${st}`);
       await page.goto(`${BASE}/portal/faculty`, { waitUntil: 'domcontentloaded' });
-      const opts = await page.locator('select[name="campaign_id"] option').count();
-      if (opts >= 1) {
-        if (opts > 1) await page.locator('select[name="campaign_id"]').selectOption({ index: 1 });
+      const hasWindow = /20\d{2}/.test(await page.content()) && (await page.locator('input[name="supervisor"]').count()) > 0;
+      if (hasWindow && !(await page.locator('text=Offer generation is closed').count())) {
         await page.locator('input[name="supervisor"]').fill('Dr E2E');
         await page.locator('select[name="division"]').selectOption({ index: 1 });
         await page.locator('input[name="mobile"]').fill('9876543210');
@@ -363,9 +362,9 @@ async function main() {
         await page.locator('select[name="status"]').selectOption('under_review');
         await page.getByRole('button', { name: /Save offer|Save changes/i }).click();
         await page.waitForTimeout(1500);
-        note('A5.faculty-submit', /Under review|submitted|E2E Robotics/i.test(await page.content()) ? 'pass' : 'fail');
+        note('A5.faculty-submit', /Published|published|E2E Robotics/i.test(await page.content()) ? 'pass' : 'fail');
       } else {
-        note('A5.faculty-submit', 'fail', 'no open campaign in select');
+        note('A5.faculty-submit', 'fail', 'no open offer generation window');
       }
       await ctx.close();
     });

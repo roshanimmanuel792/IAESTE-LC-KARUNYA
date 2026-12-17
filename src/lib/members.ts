@@ -362,7 +362,7 @@ export type FacultyOfferStatus = (typeof facultyOfferStatuses)[number];
 
 const facultyOfferStatusLabels: Record<FacultyOfferStatus, string> = {
   draft: 'Draft',
-  under_review: 'Under review',
+  under_review: 'Published',
   revision_required: 'Revision required',
   ready_for_agc: 'Ready for AGC',
   rejected: 'Rejected',

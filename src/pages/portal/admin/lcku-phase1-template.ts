@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { lckuPhase1CsvHeaders } from '../../../lib/facultyOfferForm';
 
-// Empty LCKU Phase-1 CSV (column names only) for Admin upload workflows.
+// Final LCKU Phase-1 CSV column layout (headers only) for Admin.
 export const prerender = false;
 
 const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
@@ -11,7 +11,7 @@ export const GET: APIRoute = async () => {
   return new Response(csv, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="LCKU_Phase1_template.csv"',
+      'Content-Disposition': 'attachment; filename="LCKU_Phase1_final_format.csv"',
     },
   });
 };
