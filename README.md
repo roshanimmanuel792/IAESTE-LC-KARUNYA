@@ -17,7 +17,7 @@ The website and members portal of IAESTE Local Committee Karunya, Coimbatore.</p
 <img alt="Astro 7" src="https://img.shields.io/badge/Astro-7-0f0f0e?style=flat-square&logo=astro&logoColor=f2f1ec" />
 <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers%20·%20D1%20·%20KV-0b4ea2?style=flat-square&logo=cloudflare&logoColor=f2f1ec" />
 <img alt="GSAP" src="https://img.shields.io/badge/Motion-GSAP-0f0f0e?style=flat-square&logo=greensock&logoColor=f2f1ec" />
-<img alt="Node 22.12+" src="https://img.shields.io/badge/Node-%E2%89%A522.12-0b4ea2?style=flat-square&logo=nodedotjs&logoColor=f2f1ec" />
+<img alt="Node 22.23.4+" src="https://img.shields.io/badge/Node-%E2%89%A522.23.4-0b4ea2?style=flat-square&logo=nodedotjs&logoColor=f2f1ec" />
 
 </div>
 

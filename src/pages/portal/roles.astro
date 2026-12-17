@@ -33,7 +33,7 @@ if (Astro.request.method === 'POST') {
     else if (!removing && division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number]))
       errors.push('Choose a valid division.');
     else if (!canEditMemberRole(me.role, target.role, removing ? 'remove' : role))
-      errors.push('Only a super account can assign or remove Super, and ITDA cannot assign President.');
+      errors.push('Only a Super account can change a Super account or grant the Super role.');
     else {
       await (removing
         ? db().prepare('DELETE FROM members WHERE email = ?').bind(email)

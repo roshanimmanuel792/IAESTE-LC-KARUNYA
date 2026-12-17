@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { db, writeAudit, writeNotification } from '../../../lib/db';
+import { ticketLimit } from '../../../lib/limit';
 import { parseTicketKind, ticketSubmitKind } from '../../../lib/members';
 
 export const prerender = false;
@@ -20,6 +21,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (subject.length < 3 || body.length < 8) {
     return new Response(JSON.stringify({ ok: false, error: 'short' }), {
       status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const ip = request.headers.get('cf-connecting-ip') ?? me.email;
+  if (!(await ticketLimit.hit(`${me.email}:${ip}`))) {
+    return new Response(JSON.stringify({ ok: false, error: 'rate_limited' }), {
+      status: 429,
       headers: { 'Content-Type': 'application/json' },
     });
   }

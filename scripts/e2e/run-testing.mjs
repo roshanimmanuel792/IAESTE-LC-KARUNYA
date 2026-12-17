@@ -13,7 +13,11 @@ import { portalCookie } from './make-session.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
-const BASE = process.argv[2] || process.env.E2E_BASE || 'http://127.0.0.1:4321';
+const testOrigin = new URL(process.argv[2] || process.env.E2E_BASE || 'http://127.0.0.1:4321');
+if (!['http:', 'https:'].includes(testOrigin.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(testOrigin.hostname) || testOrigin.username || testOrigin.password) {
+  throw new Error('Use a local loopback origin for the seeded browser tests.');
+}
+const BASE = testOrigin.origin;
 const FIX = resolve(__dirname, 'fixtures');
 const results = [];
 const note = (id, status, detail = '') => {
@@ -128,18 +132,16 @@ async function main() {
     await step('A1.eoi-approve', async () => {
       const { ctx, page } = await asUser(browser, 'admin@karunya.edu.in');
       await page.goto(`${BASE}/portal/admin#membership`, { waitUntil: 'domcontentloaded' });
-      const eoiSelect = page.locator('select[name="status"]').filter({ has: page.locator('option[value="approved"]') }).first();
-      if (await eoiSelect.count()) {
-        await eoiSelect.selectOption('approved');
-        await page.waitForTimeout(1000);
-        note('A1.eoi-approve', 'pass');
-      } else {
-        execSync(
-          `npx wrangler d1 execute DB --local --command="UPDATE membership_eois SET status='approved' WHERE email='joiner@karunya.edu.in'; INSERT INTO members (email,name,register_number,role,division) VALUES ('joiner@karunya.edu.in','E2E Joiner','URK24JOIN01','member','Computer Science and Engineering') ON CONFLICT(email) DO UPDATE SET role='member';"`,
-          { cwd: ROOT, stdio: 'pipe' },
-        );
-        note('A1.eoi-approve', 'pass', 'via D1 fallback');
-      }
+      const eoiRow = page.getByRole('row').filter({ has: page.locator('a[href="mailto:joiner@karunya.edu.in"]') })
+        .filter({ has: page.locator('input[value="eoi-status"]') });
+      const eoiSelect = eoiRow.locator('select[name="status"]');
+      await Promise.all([
+        page.waitForURL((url) => url.searchParams.get('msg') === 'eoi-updated'),
+        eoiSelect.selectOption('approved'),
+      ]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      if (await eoiSelect.inputValue() !== 'approved') throw new Error('Membership approval did not persist.');
+      note('A1.eoi-approve', 'pass');
       await page.goto(`${BASE}/portal/admin/audit`, { waitUntil: 'domcontentloaded' });
       const audit = await page.content();
       note('H.audit', /eoi|member|audit|No audit/i.test(audit) ? 'pass' : 'fail');
@@ -235,18 +237,18 @@ async function main() {
     await step('A2.nominate', async () => {
       const { ctx, page } = await asUser(browser, 'admin@karunya.edu.in');
       await page.goto(`${BASE}/portal/admin`, { waitUntil: 'domcontentloaded' });
-      const nominate = page.getByRole('button', { name: /^Nominate$/i }).first();
-      if (await nominate.count()) {
-        await nominate.click();
-        await page.waitForTimeout(1500);
-        note('A2.nominate', 'pass');
-      } else {
-        execSync(
-          `npx wrangler d1 execute DB --local --command="UPDATE applications SET status='nominated', host_stage='documents_pending' WHERE email='member@karunya.edu.in' AND offer_id IN (SELECT id FROM offers WHERE offer_number='GB-2027-ADV-03');"`,
-          { cwd: ROOT, stdio: 'pipe' },
-        );
-        note('A2.nominate', 'pass', 'D1 fallback');
-      }
+      const panel = page.locator('li[id^="offer-"] > details').filter({
+        has: page.locator('summary.offer .index', { hasText: /^GB-2027-ADV-03$/ }),
+      });
+      await openDetails(panel);
+      const row = panel.getByRole('row').filter({ has: page.locator('a[href="mailto:member@karunya.edu.in"]') });
+      await Promise.all([
+        page.waitForURL((url) => url.searchParams.get('msg') === 'nominated'),
+        row.getByRole('button', { name: 'Nominate', exact: true }).click(),
+      ]);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      if (await row.locator('select[name="status"]').inputValue() !== 'nominated') throw new Error('Nomination did not persist.');
+      note('A2.nominate', 'pass');
       await ctx.close();
     });
 
@@ -254,11 +256,27 @@ async function main() {
       const { ctx, page } = await asUser(browser, 'outgoing@karunya.edu.in');
       await page.goto(`${BASE}/portal/outgoing`, { waitUntil: 'domcontentloaded' });
       note('A3.outgoing-desk', (await page.content()).includes('Host') || (await page.content()).includes('Documents') ? 'pass' : 'fail');
-      execSync(
-        `npx wrangler d1 execute DB --local --command="UPDATE applications SET host_stage='accepted_by_host', travel_stage='preparing_documents' WHERE email='member@karunya.edu.in' AND status='nominated'; UPDATE applications SET travel_stage='cleared', internship_stage='arrival_pending' WHERE email='member@karunya.edu.in' AND status='nominated'; UPDATE applications SET internship_stage='completed' WHERE email='member@karunya.edu.in' AND status='nominated';"`,
-        { cwd: ROOT, stdio: 'pipe' },
-      );
-      note('A3.host-travel-intern', 'pass', 'stages advanced');
+      const hostRow = page.getByRole('row').filter({ hasText: 'GB-2027-ADV-03' })
+        .filter({ has: page.locator('a[href="mailto:member@karunya.edu.in"]') })
+        .filter({ has: page.locator('select[name="host_stage"]') });
+      const applicationId = await hostRow.locator('input[name="id"]').inputValue();
+      if (!/^[0-9a-f-]{36}$/i.test(applicationId)) throw new Error('Expected a test application ID.');
+      for (const [field, value, filter] of [
+        ['host_stage', 'accepted_by_host', 'stage'],
+        ['travel_stage', 'cleared', 'travel'],
+        ['internship_stage', 'completed', 'intern'],
+      ]) {
+        const form = page.locator('form.stage-form').filter({ has: page.locator(`input[name="id"][value="${applicationId}"]`) })
+          .filter({ has: page.locator(`select[name="${field}"]`) });
+        const control = form.locator(`select[name="${field}"]`);
+        await Promise.all([
+          page.waitForURL((url) => url.pathname === '/portal/outgoing' && url.searchParams.get(filter) === value),
+          control.selectOption(value),
+        ]);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        if (await control.inputValue() !== value) throw new Error(`The ${field} change did not persist.`);
+      }
+      note('A3.host-travel-intern', 'pass', 'Three staff transitions persisted after reload.');
       await ctx.close();
     });
 
@@ -382,6 +400,13 @@ async function main() {
     // signed out
     await step('B.signed-out', async () => {
       const ctx = await browser.newContext();
+      const redirect = await ctx.request.get(`${BASE}/portal`, { maxRedirects: 0 });
+      const headers = redirect.headers();
+      note('B.portal-redirect-privacy',
+        [301, 302, 303, 307, 308].includes(redirect.status()) &&
+        headers['cache-control'] === 'private, no-store' &&
+        headers['referrer-policy'] === 'no-referrer' &&
+        headers['x-content-type-options'] === 'nosniff' ? 'pass' : 'fail');
       const page = await ctx.newPage();
       await page.goto(`${BASE}/portal`, { waitUntil: 'domcontentloaded' });
       note('B.signed-out', page.url().includes('/portal/login') ? 'pass' : 'fail', page.url());
@@ -410,7 +435,7 @@ async function main() {
     '## Notes',
     '- Google OAuth was bypassed with forged `portal` session cookies (local only).',
     '- PUL file encodes 51–52 weeks, so the E2E offer was released with that duration (not 8–12).',
-    '- Some host/travel/internship steps used D1 updates when UI selects were flaky.',
+    '- Membership approval, nomination and staff stage transitions are verified after a browser reload.',
     '',
   ].join('\n');
   writeFileSync(resolve(ROOT, 'docs/Testing-results.md'), md);

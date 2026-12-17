@@ -17,10 +17,12 @@ export function itdaUnlockMatches(typed: string) {
   const want = (env('ITDA_SUPER_UNLOCK') ?? process.env.ITDA_SUPER_UNLOCK ?? '').trim().toLowerCase();
   if (!want) return false;
   const got = typed.trim().toLowerCase();
-  if (got.length < want.length) return false;
-  const a = createHash('sha256').update(got.slice(-want.length)).digest();
+  // Always hash fixed-width inputs so short guesses do not take a faster path.
+  const suffix = got.length >= want.length ? got.slice(-want.length) : got.padEnd(want.length, '\0');
+  const a = createHash('sha256').update(suffix).digest();
   const b = createHash('sha256').update(want).digest();
-  return timingSafeEqual(a, b);
+  const equal = timingSafeEqual(a, b);
+  return got.length >= want.length && equal;
 }
 const secret = () => env('PORTAL_SECRET') ?? '';
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url');
@@ -53,9 +55,13 @@ export function emailFromSession(token?: string) {
   return parts && Number(parts[1]) > Date.now() ? parts[0] : null;
 }
 
-/** ITDA keyword unlock for this browser session only (cleared on sign-out). */
-export const makeElevate = (email: string) => makeSession(email);
-export const emailFromElevate = (token?: string) => emailFromSession(token);
+/** ITDA keyword unlock for this browser session only (cleared on sign-out). Purpose bit stops a normal session cookie from counting as elevated. */
+// shortcut: cookie stays valid if the same email is demoted then re-promoted to itda within sessionAge; add members.elevate_epoch when hard revoke is required.
+export const makeElevate = (email: string) => seal(['elev', email, String(Date.now() + sessionAge * 1000)]);
+export function emailFromElevate(token?: string) {
+  const parts = unseal(token, 3);
+  return parts && parts[0] === 'elev' && Number(parts[2]) > Date.now() ? parts[1] : null;
+}
 
 // ---------- Google sign-in (OAuth 2.0 authorization code + PKCE) ----------
 
@@ -105,3 +111,8 @@ export async function finishGoogle(origin: string, url: URL, cookie: string | un
 }
 
 export const oauthNext = (cookie: string | undefined) => unseal(cookie, 4)?.[2] ?? null;
+/** True when the callback `state` matches the sealed OAuth cookie (Google cancel redirects include state). */
+export const oauthStateMatches = (cookie: string | undefined, state: string | null | undefined) => {
+  const parts = unseal(cookie, 4);
+  return !!parts && !!state && parts[0] === state;
+};

@@ -111,7 +111,7 @@ if (Astro.request.method === 'POST') {
   }
 
   if (form.get('intent') === 'member-role' || form.get('intent') === 'member-remove') {
-    memberErrors.push('Role changes are not available on the Admin desk. Open /portal/roles (ITDA, President, or Super).');
+    memberErrors.push('The President or a Super account can change member roles on the Member roles page.');
   }
 
   if (form.get('intent') === 'member-import') {
@@ -418,7 +418,8 @@ if (Astro.request.method === 'POST') {
                ON CONFLICT (email) DO UPDATE SET
                  name = excluded.name,
                  register_number = CASE WHEN excluded.register_number <> '' THEN excluded.register_number ELSE members.register_number END,
-                 division = CASE WHEN excluded.division <> '' THEN excluded.division ELSE members.division END`,
+                 division = CASE WHEN excluded.division <> '' THEN excluded.division ELSE members.division END
+               WHERE members.role = 'member'`,
             )
             .bind(eoi.email, eoi.name, eoi.register_number, eoi.division)
             .run();

@@ -8,6 +8,8 @@ const { id = '' } = Astro.params;
 if (!/^[0-9a-f-]{36}$/i.test(id)) return Astro.rewrite('/404');
 const offer = await db().prepare('SELECT * FROM offers WHERE id = ?').bind(id).first<Offer>();
 if (!offer) return Astro.rewrite('/404');
+const life = offer.lifecycle || (offer.is_open === 1 ? 'released' : 'closed');
+if (life !== 'released' && life !== 'closed') return Astro.rewrite('/404');
 
 const facts = [
   { label: 'Offer number', value: offer.offer_number },

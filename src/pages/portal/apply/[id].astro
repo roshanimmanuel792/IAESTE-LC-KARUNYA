@@ -39,13 +39,13 @@ async function load(entry: FormDataEntryValue | null, label: string, kindOf: (b:
 
 if (Astro.request.method === 'POST' && accepting && !already) {
   const ip = Astro.clientAddress;
-  if (await applyLimit.blocked(ip)) {
+  if (!(await applyLimit.hit(`${member.email}:${ip}`))) {
     errors.push('Too many submissions from your network. Please try again in 15 minutes.');
     Astro.response.status = 429;
   } else {
-    await applyLimit.hit(ip);
     const form = await Astro.request.formData();
-    values.reg = String(form.get('reg') ?? '').trim().toUpperCase();
+    // Prefer the roster register number; never let the form replace an existing one.
+    values.reg = (member.register_number || String(form.get('reg') ?? '').trim()).toUpperCase();
     values.links = String(form.get('links') ?? '').slice(0, maxLinksText);
     values.phone = String(form.get('phone') ?? '').slice(0, 30);
     values.attendance = String(form.get('attendance') ?? '').slice(0, 10);
@@ -53,6 +53,13 @@ if (Astro.request.method === 'POST' && accepting && !already) {
     values.nationality = String(form.get('nationality') ?? '').slice(0, 80);
 
     if (!/^[A-Z0-9]{6,15}$/.test(values.reg)) errors.push('Enter a valid register number, for example URK21CS1234.');
+    else if (!member.register_number) {
+      const taken = await db()
+        .prepare('SELECT email FROM members WHERE register_number = ? AND email <> ?')
+        .bind(values.reg, member.email)
+        .first();
+      if (taken) errors.push('That register number already belongs to another member. Contact Admin if yours is wrong on the roster.');
+    }
     const details = checkApplicant(values, todayIST());
     errors.push(...details.errors);
     const { links, error: linkError } = parseLinks(values.links);
@@ -74,16 +81,19 @@ if (Astro.request.method === 'POST' && accepting && !already) {
     if (!errors.length && uploads && details.value) {
       const d = details.value;
       const appId = crypto.randomUUID();
-      const keyOf = (name: keyof typeof uploads) => `applications/${offer.id}/${values.reg}-${appId}-${name}.${uploads[name].kind}`;
+      const keyOf = (name: keyof typeof uploads) => `applications/${offer.id}/${appId}/${name}.${uploads[name].kind}`;
       const keys = { factsheet: keyOf('factsheet'), pul: keyOf('pul'), marksheet: keyOf('marksheet') };
       try {
         await db().prepare(
           'INSERT INTO applications (id, offer_id, name, register_number, email, phone, attendance, passport_expiry, nationality, links, factsheet_key, pul_key, marksheet_key, bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ).bind(appId, offer.id, member.name, values.reg, member.email, d.phone, d.attendance, d.passportExpiry, d.nationality, links.join('\n'), keys.factsheet, keys.pul, keys.marksheet, bytes).run();
         try {
-          await Promise.all(
-            (Object.keys(keys) as (keyof typeof keys)[]).map((k) => files().put(keys[k], uploads[k].bytes, { metadata: { type: mime[uploads[k].kind] } })),
+          // Wait for every write before cleanup, including writes still pending when a sibling fails.
+          const writes = await Promise.allSettled(
+            (Object.keys(keys) as (keyof typeof keys)[]).map(async (k) => files().put(keys[k], uploads[k].bytes, { metadata: { type: mime[uploads[k].kind] } })),
           );
+          const failed = writes.find((write) => write.status === 'rejected');
+          if (failed?.status === 'rejected') throw failed.reason;
           done = true;
         } catch (e) {
           // Never leave an application row pointing at missing files.
@@ -91,7 +101,7 @@ if (Astro.request.method === 'POST' && accepting && !already) {
           await Promise.all(Object.values(keys).map((k) => files().delete(k)));
           throw e;
         }
-        if (!member.register_number) await db().prepare('UPDATE members SET register_number = ? WHERE email = ?').bind(values.reg, member.email).run();
+        if (!member.register_number) await db().prepare('UPDATE members SET register_number = ? WHERE email = ? AND (register_number IS NULL OR register_number = \'\')').bind(values.reg, member.email).run();
       } catch (e) {
         if (isUnique(e)) errors.push(`Register number ${values.reg} has already applied to this offer. Contact the Outgoing team if you need to replace your documents.`);
         else {

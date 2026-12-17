@@ -18,16 +18,17 @@ let failed = false;
 try {
   person = await db().prepare(`SELECT * FROM members WHERE email = ?`).bind(email).first<Member>();
   pref = await db().prepare(`SELECT * FROM preference_forms WHERE email = ?`).bind(email).first<PreferenceForm>();
+  const like = `%${email.replace(/[\\%_]/g, '\\$&')}%`;
   history = (
     await db()
       .prepare(
-        `SELECT action, entity, detail, created_at, actor_email
+        `SELECT action, entity, detail, at AS created_at, actor_email
          FROM audit_log
-         WHERE entity = ? OR detail LIKE ?
-         ORDER BY created_at DESC
+         WHERE entity = ? OR detail LIKE ? ESCAPE '\\'
+         ORDER BY at DESC
          LIMIT 40`,
       )
-      .bind(email, `%${email}%`)
+      .bind(email, like)
       .all<AuditRow>()
   ).results;
 } catch (err) {

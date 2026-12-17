@@ -10,3 +10,9 @@ graphify-out/
 .dev.vars
 
 sops/_extracted/
+sops/WhatsApp Image*.jpeg
+
+# Local ops sheets / PII — keep off git; import via Admin CSV into D1
+Attendance/
+MemberPool/
+Visa/

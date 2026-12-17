@@ -86,10 +86,16 @@ if (Astro.request.method === 'POST') {
           )
           .bind(portfolio, id)
           .run();
-        // Assigning ITDA sets members.role = itda (desk at /portal/itda).
-        const existing = await db().prepare(`SELECT email FROM members WHERE email = ?`).bind(row.email).first();
-        if (existing && roles.includes(portfolio as Role)) {
-          await db().prepare(`UPDATE members SET role = ? WHERE email = ?`).bind(portfolio, row.email).run();
+        // Promote roster members onto desks only; never overwrite president/super/other desks.
+        const existing = await db()
+          .prepare(`SELECT email, role FROM members WHERE email = ?`)
+          .bind(row.email)
+          .first<{ email: string; role: Role }>();
+        if (existing && roles.includes(portfolio as Role) && existing.role === 'member') {
+          await db()
+            .prepare(`UPDATE members SET role = ? WHERE email = ? AND role = 'member'`)
+            .bind(portfolio, row.email)
+            .run();
         }
         await writeAudit({
           actorEmail: me.email,

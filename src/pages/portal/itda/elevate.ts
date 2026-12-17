@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { elevateCookie, itdaUnlockMatches, makeElevate, sessionAge } from '../../../lib/auth';
 import { writeAudit } from '../../../lib/db';
+import { unlockLimit } from '../../../lib/limit';
 
 export const prerender = false;
 
@@ -8,6 +9,19 @@ export const prerender = false;
 export const POST: APIRoute = async ({ request, locals, cookies, url, redirect }) => {
   const me = locals.member;
   if (!me || me.role !== 'itda') return new Response('Forbidden', { status: 403 });
+
+  const ip = request.headers.get('cf-connecting-ip') ?? me.email;
+  const limitKey = `${me.email}:${ip}`;
+  if (!(await unlockLimit.hit(limitKey))) {
+    const ctypeEarly = request.headers.get('content-type') ?? '';
+    if (ctypeEarly.includes('application/json')) {
+      return new Response(JSON.stringify({ ok: false, error: 'rate_limited' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' },
+      });
+    }
+    return new Response('Too many attempts', { status: 429 });
+  }
 
   let keyword = '';
   const ctype = request.headers.get('content-type') ?? '';
@@ -28,6 +42,7 @@ export const POST: APIRoute = async ({ request, locals, cookies, url, redirect }
     }
     return new Response('Not found', { status: 404 });
   }
+  await unlockLimit.clear(limitKey);
 
   cookies.set(elevateCookie, makeElevate(me.email), {
     httpOnly: true,

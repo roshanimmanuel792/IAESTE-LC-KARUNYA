@@ -3,8 +3,10 @@ import { db, files } from '../../../lib/db';
 
 export const prerender = false;
 
-/** Published visa PDF for any signed-in member. */
-export const GET: APIRoute = async ({ url }) => {
+/** Published visa PDF for desks (same gate as /portal/visa HTML). */
+export const GET: APIRoute = async ({ url, locals }) => {
+  // Students see the withhold notice on the page; do not serve the PDF by direct link.
+  if (!locals.member || locals.member.role === 'member') return new Response('Not found', { status: 404 });
   const id = url.searchParams.get('id') ?? '';
   const row = await db()
     .prepare('SELECT country, pdf_key FROM visa_guides WHERE id = ? AND published = 1')
