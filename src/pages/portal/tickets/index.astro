@@ -123,7 +123,7 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
       </p>
     )}
 
-    <form class="filters" method="get">
+    <form class="filters" method="get" data-ticket-filters>
       <input type="hidden" name="kind" value={kind} />
       <label class="field"><span>Search</span><input name="q" value={q} placeholder="Subject, body, name" /></label>
       <label class="field">
@@ -149,27 +149,37 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     </form>
 
     <p class="label">
-      {filtered.length} ticket{filtered.length === 1 ? '' : 's'}
+      <span data-ticket-count>{filtered.length} ticket{filtered.length === 1 ? '' : 's'}</span>
       <span aria-hidden="true"> · </span>
       <a class="link" href={`/portal/tickets/export?kind=${kind}`}>Download Excel (CSV)</a>
     </p>
-    {filtered.length === 0 ? (
-      <p class="muted">No tickets match.</p>
-    ) : (
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>From</th>
-              <th>Subject</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((t) => (
-              <tr id={`t-${t.id}`}>
+    <p class="muted" data-ticket-empty hidden={filtered.length > 0}>No tickets match.</p>
+    <div class="table-wrap" data-ticket-table hidden={filtered.length === 0}>
+      <table>
+        <thead>
+          <tr>
+            <th>When</th>
+            <th>From</th>
+            <th>Subject</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {tickets.map((t) => {
+            const visible =
+              (statusFilter === 'all' || t.status === statusFilter) &&
+              !(kind === 'student' && student && t.from_email !== student) &&
+              !(q && !`${t.subject} ${t.body} ${t.from_name} ${t.from_email}`.toLowerCase().includes(q));
+            const hay = `${t.subject} ${t.body} ${t.from_name} ${t.from_email}`.toLowerCase();
+            return (
+              <tr
+                id={`t-${t.id}`}
+                hidden={!visible}
+                data-status={t.status}
+                data-email={t.from_email}
+                data-hay={hay}
+              >
                 <td class="muted">{t.created_at.slice(0, 10)}</td>
                 <td>
                   <strong>{t.from_name}</strong>
@@ -188,12 +198,50 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
                   </form>
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )}
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   </section>
+
+  <script>
+    const form = document.querySelector<HTMLFormElement>('[data-ticket-filters]');
+    if (form) {
+      const rows = [...document.querySelectorAll<HTMLTableRowElement>('tr[data-status]')];
+      const countEl = document.querySelector('[data-ticket-count]');
+      const empty = document.querySelector<HTMLElement>('[data-ticket-empty]');
+      const table = document.querySelector<HTMLElement>('[data-ticket-table]');
+      const studentSel = form.elements.namedItem('student') as HTMLSelectElement | null;
+
+      const apply = () => {
+        const q = String(new FormData(form).get('q') ?? '')
+          .trim()
+          .toLowerCase()
+          .slice(0, 80);
+        const status = String(new FormData(form).get('status') ?? 'open');
+        const student = studentSel ? String(studentSel.value ?? '') : '';
+        let n = 0;
+        for (const tr of rows) {
+          const okStatus = status === 'all' || tr.dataset.status === status;
+          const okStudent = !student || tr.dataset.email === student;
+          const okQ = !q || (tr.dataset.hay ?? '').includes(q);
+          const show = okStatus && okStudent && okQ;
+          tr.hidden = !show;
+          if (show) n++;
+        }
+        if (countEl) countEl.textContent = `${n} ticket${n === 1 ? '' : 's'}`;
+        if (empty) empty.hidden = n > 0;
+        if (table) table.hidden = n === 0;
+        history.replaceState(null, '', `${location.pathname}?${new URLSearchParams(new FormData(form)).toString()}`);
+      };
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        apply();
+      });
+    }
+  </script>
 </Layout>
 
 <style>
