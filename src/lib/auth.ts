@@ -55,12 +55,16 @@ export function emailFromSession(token?: string) {
   return parts && Number(parts[1]) > Date.now() ? parts[0] : null;
 }
 
-/** ITDA keyword unlock for this browser session only (cleared on sign-out). Purpose bit stops a normal session cookie from counting as elevated. */
-// shortcut: cookie stays valid if the same email is demoted then re-promoted to itda within sessionAge; add members.elevate_epoch when hard revoke is required.
-export const makeElevate = (email: string) => seal(['elev', email, String(Date.now() + sessionAge * 1000)]);
-export function emailFromElevate(token?: string) {
-  const parts = unseal(token, 3);
-  return parts && parts[0] === 'elev' && Number(parts[2]) > Date.now() ? parts[1] : null;
+/** ITDA keyword unlock for this browser session only (cleared on sign-out). Purpose bit + elevate_epoch stop reuse after role change. */
+export const makeElevate = (email: string, epoch: number) =>
+  seal(['elev', email, String(epoch), String(Date.now() + sessionAge * 1000)]);
+export function elevateFromCookie(token?: string): { email: string; epoch: number } | null {
+  const parts = unseal(token, 4);
+  if (!parts || parts[0] !== 'elev') return null;
+  const epoch = Number(parts[2]);
+  const exp = Number(parts[3]);
+  if (!Number.isFinite(epoch) || !Number.isFinite(exp) || exp <= Date.now()) return null;
+  return { email: parts[1], epoch };
 }
 
 // ---------- Google sign-in (OAuth 2.0 authorization code + PKCE) ----------

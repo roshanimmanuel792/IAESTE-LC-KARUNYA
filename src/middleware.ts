@@ -1,5 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
-import { canAccess, desks, elevateCookie, emailFromElevate, emailFromSession, sessionCookie, type Desk, type Member } from './lib/auth';
+import { canAccess, desks, elevateCookie, elevateFromCookie, emailFromSession, sessionCookie, type Desk, type Member } from './lib/auth';
 import { db } from './lib/db';
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
@@ -8,9 +8,12 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   // Looked up when a session cookie exists so public SSR pages can hide member-only CTAs.
   const email = emailFromSession(ctx.cookies.get(sessionCookie)?.value);
   let member = email ? await db().prepare('SELECT * FROM members WHERE email = ?').bind(email).first<Member>() : null;
+  const elev = elevateFromCookie(ctx.cookies.get(elevateCookie)?.value);
   if (
     member?.role === 'itda' &&
-    emailFromElevate(ctx.cookies.get(elevateCookie)?.value) === member.email
+    elev &&
+    elev.email === member.email &&
+    elev.epoch === (member.elevate_epoch ?? 0)
   ) {
     member = { ...member, role: 'super' };
   }

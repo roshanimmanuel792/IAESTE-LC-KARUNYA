@@ -44,7 +44,7 @@ export const POST: APIRoute = async ({ request, locals, cookies, url, redirect }
   }
   await unlockLimit.clear(limitKey);
 
-  cookies.set(elevateCookie, makeElevate(me.email), {
+  cookies.set(elevateCookie, makeElevate(me.email, me.elevate_epoch ?? 0), {
     httpOnly: true,
     secure: url.protocol === 'https:',
     sameSite: 'lax',

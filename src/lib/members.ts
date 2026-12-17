@@ -40,6 +40,8 @@ export type Member = {
   division: string;
   phone: string;
   graduation_year: string;
+  /** Bumped on every role change so an old ITDA Super elevate cookie stops working. */
+  elevate_epoch: number;
   created_at: string;
 };
 

@@ -37,7 +37,11 @@ if (Astro.request.method === 'POST') {
     else {
       await (removing
         ? db().prepare('DELETE FROM members WHERE email = ?').bind(email)
-        : db().prepare('UPDATE members SET role = ?, division = ? WHERE email = ?').bind(role, division, email)
+        : db()
+            .prepare(
+              'UPDATE members SET role = ?, division = ?, elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ?',
+            )
+            .bind(role, division, email)
       ).run();
       await writeAudit({
         actorEmail: me.email,

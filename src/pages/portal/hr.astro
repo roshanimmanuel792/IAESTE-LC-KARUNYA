@@ -93,7 +93,9 @@ if (Astro.request.method === 'POST') {
           .first<{ email: string; role: Role }>();
         if (existing && roles.includes(portfolio as Role) && existing.role === 'member') {
           await db()
-            .prepare(`UPDATE members SET role = ? WHERE email = ? AND role = 'member'`)
+            .prepare(
+              `UPDATE members SET role = ?, elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ? AND role = 'member'`,
+            )
             .bind(portfolio, row.email)
             .run();
         }
