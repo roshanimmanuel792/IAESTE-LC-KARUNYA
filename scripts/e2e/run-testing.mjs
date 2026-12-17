@@ -311,10 +311,10 @@ async function main() {
       await ctx.close();
     });
 
-    // --- Act 4 campaigns + faculty ---
+    // --- Act 4 offer generation + faculty ---
     await step('A5.campaign', async () => {
-      const { ctx, page } = await asUser(browser, 'incoming@karunya.edu.in');
-      await page.goto(`${BASE}/portal/incoming/campaigns`, { waitUntil: 'domcontentloaded' });
+      const { ctx, page } = await asUser(browser, 'admin@karunya.edu.in');
+      await page.goto(`${BASE}/portal/admin/offer-generation`, { waitUntil: 'domcontentloaded' });
       const panel = page.locator('details.panel').first();
       await openDetails(panel);
       await panel.locator('input[name="title"]').waitFor({ state: 'visible', timeout: 10000 });
@@ -324,15 +324,15 @@ async function main() {
         const p = (n) => String(n).padStart(2, '0');
         return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
       };
-      await panel.locator('input[name="title"]').fill('E2E Faculty Campaign');
+      await panel.locator('input[name="title"]').fill('E2E Offer Generation');
       await panel.locator('input[name="academic_year"]').fill('2026–2027');
       await panel.locator('input[name="opens_at"]').fill(toLocal(opens));
       await panel.locator('input[name="closes_at"]').fill(toLocal(closes));
-      await panel.locator('textarea[name="introduction"]').fill('E2E campaign intro');
+      await panel.locator('textarea[name="introduction"]').fill('E2E offer generation intro');
       await panel.locator('input[name="published"]').check();
-      await panel.getByRole('button', { name: /Create Campaign|Save campaign/i }).click();
+      await panel.getByRole('button', { name: /Create window|Save/i }).click();
       await page.waitForTimeout(1500);
-      note('A5.campaign', /E2E Faculty|Open now|created|updated|Campaign/i.test(await page.content()) ? 'pass' : 'fail');
+      note('A5.campaign', /E2E Offer|Open now|created|updated|Offer generation/i.test(await page.content()) ? 'pass' : 'fail');
       await ctx.close();
     });
     await step('A5.faculty', async () => {
@@ -343,13 +343,27 @@ async function main() {
       const opts = await page.locator('select[name="campaign_id"] option').count();
       if (opts >= 1) {
         if (opts > 1) await page.locator('select[name="campaign_id"]').selectOption({ index: 1 });
-        await page.locator('input[name="title"]').fill('E2E Faculty Placement');
         await page.locator('input[name="supervisor"]').fill('Dr E2E');
+        await page.locator('select[name="division"]').selectOption({ index: 1 });
+        await page.locator('input[name="mobile"]').fill('9876543210');
+        await page.locator('select[name="submitted_before"]').selectOption('No');
+        await page.locator('input[name="field_of_research"]').fill('Robotics');
+        await page.locator('input[name="lab_centre"]').fill('E2E Robotics Lab');
         await page.locator('input[name="slots"]').fill('1');
+        await page.locator('input[name="duration_weeks"]').fill('12');
+        const month = page.locator('input[name="preferred_months"]').first();
+        if (await month.count()) await month.check();
+        await page.locator('textarea[name="prerequisites"]').fill('Basic robotics and control systems knowledge required for E2E.');
+        await page.locator('textarea[name="work_description"]').fill(
+          'The intern will design and test a UAV control stack, document experimental results each week, and present progress to the lab team while collaborating with postgraduate researchers on flight experiments. Work includes sensor calibration, control tuning, data logging, literature review, and a short final report summarizing outcomes for the exchange office.',
+        );
+        await page.locator('input[name="skill_primary"]').fill('Robotics');
+        await page.locator('input[name="skill_secondary"]').fill('Python');
+        await page.locator('input[name="skill_tertiary"]').fill('MATLAB');
         await page.locator('select[name="status"]').selectOption('under_review');
         await page.getByRole('button', { name: /Save offer|Save changes/i }).click();
         await page.waitForTimeout(1500);
-        note('A5.faculty-submit', /Under review|submitted|E2E Faculty Placement/i.test(await page.content()) ? 'pass' : 'fail');
+        note('A5.faculty-submit', /Under review|submitted|E2E Robotics/i.test(await page.content()) ? 'pass' : 'fail');
       } else {
         note('A5.faculty-submit', 'fail', 'no open campaign in select');
       }

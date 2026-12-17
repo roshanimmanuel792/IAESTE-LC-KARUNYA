@@ -1,0 +1,306 @@
+---
+export const prerender = false;
+import Layout from '../../../layouts/Layout.astro';
+import PageIntro from '../../../components/PageIntro.astro';
+import PortalNav from '../../../components/PortalNav.astro';
+import { db, fmtDate, writeAudit, type FacultyCampaign, type FacultyOffer } from '../../../lib/db';
+import { facultyOfferStatusLabel, isCampaignOpenNow, parseFacultyOfferStatus, parseIstLocal } from '../../../lib/members';
+
+const me = Astro.locals.member!;
+const messages: Record<string, string> = {
+  created: 'Offer generation window created.',
+  updated: 'Offer generation window updated.',
+  deleted: 'Offer generation window deleted.',
+};
+const errors: string[] = [];
+const values = {
+  title: '',
+  academic_year: '',
+  opens_at: '',
+  closes_at: '',
+  introduction: '',
+  published: '0',
+};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const get = (k: string, max = 200) => String(form.get(k) ?? '').trim().slice(0, max);
+  const intent = String(form.get('intent') ?? '');
+  const id = get('id', 36);
+
+  if (intent === 'save') {
+    values.title = get('title', 160);
+    values.academic_year = get('academic_year', 40);
+    values.opens_at = get('opens_at', 32);
+    values.closes_at = get('closes_at', 32);
+    values.introduction = get('introduction', 4000);
+    values.published = form.get('published') === '1' ? '1' : '0';
+    if (!values.title) errors.push('Enter a title.');
+    if (!values.academic_year) errors.push('Enter the academic year.');
+    if (!values.opens_at || parseIstLocal(values.opens_at) == null) errors.push('Enter a valid opening date & time (India).');
+    if (!values.closes_at || parseIstLocal(values.closes_at) == null) errors.push('Enter a valid closing date & time (India).');
+    const o = parseIstLocal(values.opens_at);
+    const c = parseIstLocal(values.closes_at);
+    if (o != null && c != null && c <= o) errors.push('Closing must be after opening.');
+
+    if (!errors.length) {
+      const campaignId = id || crypto.randomUUID();
+      await db()
+        .prepare(
+          `INSERT INTO faculty_campaigns (id, title, academic_year, opens_at, closes_at, introduction, published, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT (id) DO UPDATE SET
+             title = excluded.title,
+             academic_year = excluded.academic_year,
+             opens_at = excluded.opens_at,
+             closes_at = excluded.closes_at,
+             introduction = excluded.introduction,
+             published = excluded.published,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(
+          campaignId,
+          values.title,
+          values.academic_year,
+          values.opens_at,
+          values.closes_at,
+          values.introduction,
+          Number(values.published),
+        )
+        .run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: id ? 'offer_generation_updated' : 'offer_generation_created',
+        entity: campaignId,
+        detail: values.title,
+        ip: (Astro.request.headers.get('cf-connecting-ip') ?? ''),
+      });
+      return Astro.redirect(`/portal/admin/offer-generation?msg=${id ? 'updated' : 'created'}`);
+    }
+  }
+
+  if (intent === 'publish' && id) {
+    const published = form.get('published') === '1' ? 1 : 0;
+    await db()
+      .prepare(`UPDATE faculty_campaigns SET published = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?`)
+      .bind(published, id)
+      .run();
+    await writeAudit({
+      actorEmail: me.email,
+      actorName: me.name,
+      action: published ? 'offer_generation_published' : 'offer_generation_unpublished',
+      entity: id,
+      ip: (Astro.request.headers.get('cf-connecting-ip') ?? ''),
+    });
+    return Astro.redirect('/portal/admin/offer-generation?msg=updated');
+  }
+
+  if (intent === 'delete' && id) {
+    const linked = await db()
+      .prepare(`SELECT COUNT(*) AS n FROM faculty_offers WHERE campaign_id = ?`)
+      .bind(id)
+      .first<{ n: number }>();
+    if ((linked?.n ?? 0) > 0) {
+      errors.push('Unlink or reassign faculty offers before deleting this window.');
+    } else {
+      await db().prepare(`DELETE FROM faculty_campaigns WHERE id = ?`).bind(id).run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: 'offer_generation_deleted',
+        entity: id,
+        ip: (Astro.request.headers.get('cf-connecting-ip') ?? ''),
+      });
+      return Astro.redirect('/portal/admin/offer-generation?msg=deleted');
+    }
+  }
+}
+
+type CampaignRow = FacultyCampaign & { offer_count: number };
+type SubmissionRow = FacultyOffer & { campaign_title: string | null };
+let campaigns: CampaignRow[] = [];
+let submissions: SubmissionRow[] = [];
+let failed = false;
+try {
+  const [{ results: campaignRows }, { results: offerRows }] = await Promise.all([
+    db()
+      .prepare(
+        `SELECT c.*, (SELECT COUNT(*) FROM faculty_offers f WHERE f.campaign_id = c.id) AS offer_count
+         FROM faculty_campaigns c
+         ORDER BY c.opens_at DESC, c.created_at DESC`,
+      )
+      .all<CampaignRow>(),
+    db()
+      .prepare(
+        `SELECT f.*, c.title AS campaign_title
+         FROM faculty_offers f
+         LEFT JOIN faculty_campaigns c ON c.id = f.campaign_id
+         WHERE f.status != 'draft'
+         ORDER BY f.updated_at DESC`,
+      )
+      .all<SubmissionRow>(),
+  ]);
+  campaigns = campaignRows;
+  submissions = offerRows;
+} catch (e) {
+  console.error(e);
+  failed = true;
+}
+
+const editId = Astro.url.searchParams.get('edit') ?? '';
+const editing = campaigns.find((c) => c.id === editId);
+if (editing && Astro.request.method !== 'POST') {
+  values.title = editing.title;
+  values.academic_year = editing.academic_year;
+  values.opens_at = editing.opens_at;
+  values.closes_at = editing.closes_at;
+  values.introduction = editing.introduction;
+  values.published = editing.published === 1 ? '1' : '0';
+}
+const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+---
+
+<Layout title="Offer generation">
+  <PageIntro
+    label="Admin"
+    title="Offer <br />generation."
+  >
+    <PortalNav />
+  </PageIntro>
+
+  <section class="container section-tight stack">
+    <p class="label">
+      <a class="link" href="/portal/admin">← Admin</a>
+      · <a class="link" href="/portal/admin/offer-generation-export">Faculty form responses (CSV)</a>
+      · <a class="link" href="/portal/admin/lcku-phase1-template">LCKU Phase-1 template (empty CSV)</a>
+    </p>
+    {msg && <p class="notice notice--ok" role="status">{msg}</p>}
+    {failed && <p class="notice notice--error" role="alert">Couldn’t load offer generation. Apply migration 0019 if needed.</p>}
+
+    <details class="panel" open={errors.length > 0 || !!editId || campaigns.length === 0}>
+      <summary class="h2">{editId ? 'Edit window' : 'Open offer generation'}</summary>
+      <form class="form" method="post">
+        <input type="hidden" name="intent" value="save" />
+        {editId && <input type="hidden" name="id" value={editId} />}
+        {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+        <div class="row">
+          <label class="field">
+            <span>Title</span>
+            <input name="title" required maxlength="160" placeholder="Offer generation 2026-2027" value={values.title} />
+          </label>
+          <label class="field">
+            <span>Academic Year</span>
+            <input name="academic_year" required maxlength="40" placeholder="2026-2027" value={values.academic_year} />
+          </label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Opening Date & Time (India)</span><input name="opens_at" type="datetime-local" required value={values.opens_at} /></label>
+          <label class="field"><span>Closing Date & Time (India)</span><input name="closes_at" type="datetime-local" required value={values.closes_at} /></label>
+        </div>
+        <label class="field">
+          <span>Faculty instructions</span>
+          <textarea name="introduction" rows="4" maxlength="4000" placeholder="Purpose, AGC exchange context, contact details...">{values.introduction}</textarea>
+        </label>
+        <label class="check"><input type="checkbox" name="published" value="1" checked={values.published === '1'} /> Publish (faculty can submit while the window is open)</label>
+        <div class="send">
+          <button class="btn" type="submit">{editId ? 'Save' : 'Create window'}</button>
+          {editId && <a class="link" href="/portal/admin/offer-generation">Cancel</a>}
+        </div>
+      </form>
+    </details>
+
+    <p class="label">Windows ({campaigns.length})</p>
+    {campaigns.length === 0 && !failed ? (
+      <p class="notice">No offer generation window yet. Create and publish one so faculty can submit.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Window</th><th>Open / close</th><th>State</th><th>Offers</th><th>Actions</th></tr></thead>
+          <tbody>
+            {campaigns.map((c) => {
+              const open = isCampaignOpenNow(c);
+              return (
+                <tr class:list={[open && 'ok']}>
+                  <td>
+                    <strong>{c.title}</strong>
+                    <br />
+                    <span class="muted">{c.academic_year}</span>
+                    {c.introduction && <><br /><span class="muted">{c.introduction.slice(0, 140)}{c.introduction.length > 140 ? '…' : ''}</span></>}
+                  </td>
+                  <td class="muted">{c.opens_at.replace('T', ' ')} → {c.closes_at.replace('T', ' ')}</td>
+                  <td>{c.published !== 1 ? 'Unpublished' : open ? 'Open now' : 'Closed / outside window'}</td>
+                  <td>{c.offer_count}</td>
+                  <td class="actions">
+                    <a class="link" href={`/portal/admin/offer-generation?edit=${c.id}`}>Edit</a>
+                    <form method="post">
+                      <input type="hidden" name="intent" value="publish" />
+                      <input type="hidden" name="id" value={c.id} />
+                      <input type="hidden" name="published" value={c.published === 1 ? '0' : '1'} />
+                      <button class="link" type="submit">{c.published === 1 ? 'Unpublish' : 'Publish'}</button>
+                    </form>
+                    <form method="post" onsubmit="return confirm('Delete this window?');">
+                      <input type="hidden" name="intent" value="delete" />
+                      <input type="hidden" name="id" value={c.id} />
+                      <button class="link muted" type="submit">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+
+    <p class="label">
+      Submissions ({submissions.length})
+      · <a class="link" href="/portal/admin/offer-generation-export">Form responses CSV</a>
+      · <a class="link" href="/portal/admin/lcku-phase1-template">Empty LCKU Phase-1 CSV</a>
+    </p>
+    {submissions.length === 0 && !failed ? (
+      <p class="notice">No faculty submissions yet.</p>
+    ) : (
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Lab / research</th><th>Window</th><th>Division</th><th>Interns</th><th>Status</th><th>Submitted by</th><th>Updated</th></tr></thead>
+          <tbody>
+            {submissions.map((o) => {
+              const status = parseFacultyOfferStatus(o.status) ?? 'draft';
+              const label = o.lab_centre || o.title;
+              return (
+                <tr>
+                  <td>
+                    <strong>{label}</strong>
+                    <br />
+                    <span class="muted">{o.supervisor}{(o.field_of_research || o.research) ? ` · ${o.field_of_research || o.research}` : ''}</span>
+                  </td>
+                  <td>{o.campaign_title || <span class="muted">-</span>}</td>
+                  <td>{o.division || <span class="muted">-</span>}</td>
+                  <td>{o.slots}{o.duration_weeks ? ` · ${o.duration_weeks}` : ''}</td>
+                  <td>{facultyOfferStatusLabel(status)}</td>
+                  <td class="muted">{o.submitted_by}</td>
+                  <td>{fmtDate(o.updated_at.slice(0, 10))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </section>
+</Layout>
+
+<style>
+  .stack { display: flex; flex-direction: column; gap: var(--s-5); }
+  .form .row { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+  .field { display: flex; flex-direction: column; gap: 0.35rem; }
+  .check { display: flex; gap: 0.5rem; align-items: center; }
+  .send { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+  th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
+  button.link { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; text-decoration: underline; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
+  tr.ok td { background: color-mix(in srgb, #2e7d4f 6%, transparent); }
+</style>

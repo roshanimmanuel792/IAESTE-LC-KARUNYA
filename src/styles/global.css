@@ -236,6 +236,10 @@ td.actions > * + * {
   border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
   padding: var(--s-3) 0; transition: border-color var(--dur-base) var(--ease-out);
 }
+/* Checkboxes/radios must not stretch — width:100% separates the box from its label text. */
+.field :is(input[type='checkbox'], input[type='radio']) {
+  width: auto; border: 0; padding: 0; flex-shrink: 0; align-self: center;
+}
 .field input[type='file'] { padding-block: var(--s-4); cursor: pointer; }
 .field textarea { resize: vertical; min-height: 9rem; }
 .field :is(input, select, textarea):focus { outline: none; border-bottom-color: var(--accent); }

@@ -3,14 +3,19 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { db, fmtDate, type FacultyCampaign, type FacultyOffer } from '../../lib/db';
+import { db, fmtDate, writeNotification, type FacultyCampaign, type FacultyOffer } from '../../lib/db';
 import {
-  checkFacultyOffer,
+  checkFacultyOfferForm,
+  facultyFormDivisions,
+  facultyOfferSkills,
+  facultyResearchSuggestions,
+  preferredMonthOptions,
+} from '../../lib/facultyOfferForm';
+import {
   facultyMayEditOffer,
   facultyOfferStatusLabel,
   facultySettableStatuses,
   isCampaignOpenNow,
-  karunyaDivisions,
   parseFacultyOfferStatus,
   parseFacultySettableStatus,
 } from '../../lib/members';
@@ -18,16 +23,28 @@ import {
 const member = Astro.locals.member!;
 const messages: Record<string, string> = {
   saved: 'Offer saved as draft.',
-  submitted: 'Offer submitted for review.',
+  submitted: 'Offer submitted for Admin review.',
 };
 
 const errors: string[] = [];
 const values = {
-  title: '',
   supervisor: member.name,
   division: member.division || '',
-  research: '',
+  personal_email: '',
+  mobile: member.phone || '',
+  submitted_before: '',
+  field_of_research: '',
+  lab_centre: '',
   slots: '1',
+  duration_weeks: '12',
+  preferred_months: [] as string[],
+  prerequisites: '',
+  work_description: '',
+  skill_primary: '',
+  skill_secondary: '',
+  skill_tertiary: '',
+  contact_time: '',
+  other_lab: '',
   status: 'draft',
   campaign_id: '',
 };
@@ -61,37 +78,66 @@ if (Astro.request.method === 'POST') {
     if (id && !existing) {
       errors.push('That offer is not yours, or it does not exist.');
     } else if (existing && !facultyMayEditOffer(existing.status)) {
-      errors.push('This offer is locked for faculty edits. Contact Incoming if you need a change.');
+      errors.push('This offer is locked for faculty edits. Contact Admin if you need a change.');
     } else {
       const status = parseFacultySettableStatus(get('status', 40)) ?? 'draft';
       const campaignId = get('campaign_id', 36) || existing?.campaign_id || '';
       const campaign = openCampaigns.find((c) => c.id === campaignId) ?? campaigns.find((c) => c.id === campaignId);
-      const checked = checkFacultyOffer({
-        title: get('title', 160),
+      const months = form.getAll('preferred_months').map((v) => String(v).trim()).filter(Boolean);
+      const checked = checkFacultyOfferForm({
         supervisor: get('supervisor', 120) || member.name,
         division: get('division', 120),
-        research: get('research', 400),
+        personalEmail: get('personal_email', 200),
+        mobile: get('mobile', 20) || member.phone || '',
+        submittedBefore: get('submitted_before', 8),
+        fieldOfResearch: get('field_of_research', 200),
+        labCentre: get('lab_centre', 200),
         slots: get('slots', 2),
+        durationWeeks: get('duration_weeks', 20),
+        preferredMonths: months,
+        prerequisites: get('prerequisites', 1000),
+        workDescription: get('work_description', 8000),
+        skillPrimary: get('skill_primary', 120),
+        skillSecondary: get('skill_secondary', 120),
+        skillTertiary: get('skill_tertiary', 120),
+        contactTime: get('contact_time', 200),
+        otherLab: get('other_lab', 200),
       });
-      values.title = get('title', 160);
       values.supervisor = get('supervisor', 120) || member.name;
       values.division = get('division', 120);
-      values.research = get('research', 400);
+      values.personal_email = get('personal_email', 200);
+      values.mobile = get('mobile', 20) || member.phone || '';
+      values.submitted_before = get('submitted_before', 8);
+      values.field_of_research = get('field_of_research', 200);
+      values.lab_centre = get('lab_centre', 200);
       values.slots = get('slots', 2);
+      values.duration_weeks = get('duration_weeks', 20);
+      values.preferred_months = months;
+      values.prerequisites = get('prerequisites', 1000);
+      values.work_description = get('work_description', 8000);
+      values.skill_primary = get('skill_primary', 120);
+      values.skill_secondary = get('skill_secondary', 120);
+      values.skill_tertiary = get('skill_tertiary', 120);
+      values.contact_time = get('contact_time', 200);
+      values.other_lab = get('other_lab', 200);
       values.status = status;
       values.campaign_id = campaignId;
       errors.push(...checked.errors);
-      if (!campaignId || !campaign) errors.push('Choose an open faculty campaign.');
-      else if (!isCampaignOpenNow(campaign) && !existing) errors.push('That campaign is not open for new submissions.');
-      else if (!existing && openCampaigns.length === 0) errors.push('No faculty offer campaign is open right now.');
+      if (!campaignId || !campaign) errors.push('Choose an open offer generation window.');
+      else if (!isCampaignOpenNow(campaign) && !existing) errors.push('That offer generation window is not open for new submissions.');
+      else if (!existing && openCampaigns.length === 0) errors.push('Offer generation is not open right now. Admin opens it.');
 
       if (!errors.length && checked.value) {
         const v = checked.value;
         const offerId = existing?.id ?? crypto.randomUUID();
         await db()
           .prepare(
-            `INSERT INTO faculty_offers (id, title, supervisor, division, research, slots, status, submitted_by, campaign_id, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            `INSERT INTO faculty_offers (
+               id, title, supervisor, division, research, slots, status, submitted_by, campaign_id,
+               personal_email, mobile, submitted_before, field_of_research, lab_centre, duration_weeks,
+               preferred_months, prerequisites, work_description, skill_primary, skill_secondary, skill_tertiary,
+               contact_time, other_lab, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
              ON CONFLICT (id) DO UPDATE SET
                title = excluded.title,
                supervisor = excluded.supervisor,
@@ -100,12 +146,65 @@ if (Astro.request.method === 'POST') {
                slots = excluded.slots,
                status = excluded.status,
                campaign_id = COALESCE(excluded.campaign_id, faculty_offers.campaign_id),
+               personal_email = excluded.personal_email,
+               mobile = excluded.mobile,
+               submitted_before = excluded.submitted_before,
+               field_of_research = excluded.field_of_research,
+               lab_centre = excluded.lab_centre,
+               duration_weeks = excluded.duration_weeks,
+               preferred_months = excluded.preferred_months,
+               prerequisites = excluded.prerequisites,
+               work_description = excluded.work_description,
+               skill_primary = excluded.skill_primary,
+               skill_secondary = excluded.skill_secondary,
+               skill_tertiary = excluded.skill_tertiary,
+               contact_time = excluded.contact_time,
+               other_lab = excluded.other_lab,
                updated_at = excluded.updated_at
              WHERE faculty_offers.submitted_by = excluded.submitted_by
                AND faculty_offers.status IN ('draft', 'revision_required')`,
           )
-          .bind(offerId, v.title, v.supervisor, v.division, v.research, v.slots, status, member.email, campaignId || null)
+          .bind(
+            offerId,
+            v.title,
+            v.supervisor,
+            v.division,
+            v.research,
+            v.slots,
+            status,
+            member.email,
+            campaignId || null,
+            v.personalEmail,
+            v.mobile,
+            v.submittedBefore,
+            v.fieldOfResearch,
+            v.labCentre,
+            v.durationWeeks,
+            v.preferredMonths,
+            v.prerequisites,
+            v.workDescription,
+            v.skillPrimary,
+            v.skillSecondary,
+            v.skillTertiary,
+            v.contactTime,
+            v.otherLab,
+          )
           .run();
+        if (status === 'under_review') {
+          const { results: admins } = await db()
+            .prepare(`SELECT email FROM members WHERE role IN ('admin', 'super')`)
+            .all<{ email: string }>();
+          await Promise.all(
+            admins.map((a) =>
+              writeNotification({
+                email: a.email,
+                title: 'Offer generation submission',
+                body: `${v.labCentre} · ${v.supervisor} (${member.email})`,
+                href: '/portal/admin/offer-generation',
+              }),
+            ),
+          );
+        }
         return Astro.redirect(`/portal/faculty?msg=${status === 'under_review' ? 'submitted' : 'saved'}`);
       }
     }
@@ -134,44 +233,59 @@ try {
 const editId = Astro.url.searchParams.get('edit') ?? '';
 const editing = mine.find((o) => o.id === editId);
 if (editing && facultyMayEditOffer(editing.status) && Astro.request.method !== 'POST') {
-  values.title = editing.title;
   values.supervisor = editing.supervisor;
   values.division = editing.division;
-  values.research = editing.research;
+  values.personal_email = editing.personal_email ?? '';
+  values.mobile = editing.mobile || member.phone || '';
+  values.submitted_before = editing.submitted_before ?? '';
+  values.field_of_research = editing.field_of_research || editing.research || '';
+  values.lab_centre = editing.lab_centre || editing.title || '';
   values.slots = String(editing.slots);
+  values.duration_weeks = String(editing.duration_weeks || '').replace(/\D/g, '') || '12';
+  values.preferred_months = (editing.preferred_months || '').split(',').map((s) => s.trim()).filter(Boolean);
+  values.prerequisites = editing.prerequisites || editing.research || '';
+  values.work_description = editing.work_description || '';
+  values.skill_primary = editing.skill_primary ?? '';
+  values.skill_secondary = editing.skill_secondary ?? '';
+  values.skill_tertiary = editing.skill_tertiary ?? '';
+  values.contact_time = editing.contact_time ?? '';
+  values.other_lab = editing.other_lab ?? '';
   values.status = editing.status === 'revision_required' ? 'draft' : editing.status;
   values.campaign_id = editing.campaign_id ?? '';
 }
 if (!values.campaign_id && openCampaigns[0]) values.campaign_id = openCampaigns[0].id;
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 const canSubmitNew = openCampaigns.length > 0;
+const selectedCampaign = openCampaigns.find((c) => c.id === values.campaign_id) ?? openCampaigns[0];
+const monthChoices = preferredMonthOptions(selectedCampaign?.academic_year || campaigns[0]?.academic_year || '');
 ---
 
-<Layout title="Faculty portfolio">
+<Layout title="Offer generation">
   <PageIntro
     label="Faculty"
-    title="Faculty <br />workspace."
+    title="Offer <br />generation."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container stack section-tight">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Couldn't load your offers. Apply migration 0017 if needed.</p>}
-    {campaignsFailed && <p class="notice notice--error" role="alert">Couldn't load campaigns. Apply migration 0019 if needed.</p>}
+    {failed && <p class="notice notice--error" role="alert">Couldn't load your offers. Apply migration 0017 / 0028 if needed.</p>}
+    {campaignsFailed && <p class="notice notice--error" role="alert">Couldn't load offer generation windows. Apply migration 0019 if needed.</p>}
     {!campaignsFailed && !canSubmitNew && (
-      <p class="notice">No active faculty offer campaign is available at present. Incoming opens campaigns from Campaign Control.</p>
+      <p class="notice">Offer generation is closed. Admin opens the window when faculty may submit.</p>
     )}
 
     <details class="panel" open={errors.length > 0 || !!editId || mine.length === 0}>
-      <summary class="h2">{editId ? 'Edit my offer' : 'Submit an offer'}</summary>
+      <summary class="h2">{editId ? 'Edit my offer' : 'Faculty offer generation form'}</summary>
       <form class="form" method="post">
         <input type="hidden" name="intent" value="save" />
         {editId && <input type="hidden" name="id" value={editId} />}
         {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+
         <label class="field">
-          <span>Campaign</span>
-          <select name="campaign_id" required disabled={!canSubmitNew && !editId}>
+          <span>Offer generation window</span>
+          <select name="campaign_id" required>
             <option value="">-</option>
             {(editId ? campaigns : openCampaigns).map((c) => (
               <option value={c.id} selected={c.id === values.campaign_id}>
@@ -180,29 +294,122 @@ const canSubmitNew = openCampaigns.length > 0;
             ))}
           </select>
         </label>
-        {openCampaigns.find((c) => c.id === values.campaign_id)?.introduction && (
-          <p class="muted">{openCampaigns.find((c) => c.id === values.campaign_id)!.introduction}</p>
-        )}
+        {selectedCampaign?.introduction && <p class="muted">{selectedCampaign.introduction}</p>}
+
         <div class="row">
-          <label class="field"><span>Title</span><input name="title" required maxlength="160" value={values.title} disabled={!canSubmitNew && !editId} /></label>
-          <label class="field"><span>Supervisor</span><input name="supervisor" required maxlength="120" value={values.supervisor} disabled={!canSubmitNew && !editId} /></label>
+          <label class="field">
+            <span>Email Address</span>
+            <input type="email" value={member.email} readonly />
+          </label>
+          <label class="field">
+            <span>Kmail-ID</span>
+            <input type="email" value={member.email} readonly />
+          </label>
         </div>
         <div class="row">
           <label class="field">
+            <span>Name of the supervisor</span>
+            <input name="supervisor" required maxlength="120" value={values.supervisor} />
+          </label>
+          <label class="field">
             <span>Division</span>
-            <select name="division">
+            <select name="division" required>
               <option value="">-</option>
-              {karunyaDivisions.map((d) => <option value={d} selected={d === values.division}>{d}</option>)}
+              {facultyFormDivisions.map((d) => <option value={d} selected={d === values.division}>{d}</option>)}
             </select>
           </label>
-          <label class="field"><span>Slots (1-20)</span><input name="slots" type="number" min="1" max="20" required value={values.slots} /></label>
         </div>
-        <label class="field"><span>Research / notes</span><textarea name="research" maxlength="400" rows="3">{values.research}</textarea></label>
+        <div class="row">
+          <label class="field">
+            <span>Secondary Email-ID (Personal)</span>
+            <input name="personal_email" type="email" maxlength="200" value={values.personal_email} autocomplete="email" />
+          </label>
+          <label class="field">
+            <span>Mobile number</span>
+            <input name="mobile" required maxlength="20" value={values.mobile} inputmode="tel" autocomplete="tel" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Have you submitted offer during the last offer generation campaign?</span>
+          <select name="submitted_before" required>
+            <option value="">-</option>
+            <option value="Yes" selected={values.submitted_before === 'Yes'}>Yes</option>
+            <option value="No" selected={values.submitted_before === 'No'}>No</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Field of research</span>
+          <input name="field_of_research" required maxlength="200" list="research-suggestions" value={values.field_of_research} placeholder="Align with facilities available for the intern" />
+          <datalist id="research-suggestions">
+            {facultyResearchSuggestions.map((r) => <option value={r} />)}
+          </datalist>
+          <span class="hint">You may choose any field that our institute can support for the intern’s work.</span>
+        </label>
+        <div class="row">
+          <label class="field">
+            <span>Name of the Specialized Lab / Centre</span>
+            <input name="lab_centre" required maxlength="200" value={values.lab_centre} />
+          </label>
+          <label class="field">
+            <span>Any other lab</span>
+            <input name="other_lab" maxlength="200" value={values.other_lab} />
+          </label>
+        </div>
+        <div class="row">
+          <label class="field">
+            <span>Number of interns required</span>
+            <input name="slots" type="number" min="1" max="20" required value={values.slots} />
+          </label>
+          <label class="field">
+            <span>Duration of Internship (6–20 weeks)</span>
+            <input name="duration_weeks" type="number" min="6" max="20" required value={values.duration_weeks} />
+          </label>
+        </div>
+        <div class="field months">
+          <span>Preferable month of internship (select one or more)</span>
+          <div class="checks">
+            {monthChoices.map((m) => (
+              <label class="check">
+                <input type="checkbox" name="preferred_months" value={m} checked={values.preferred_months.includes(m)} />
+                <span class="check-label">{m}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+        <label class="field field--short">
+          <span>Pre-requisite knowledge expected from the intern (two to three lines)</span>
+          <textarea name="prerequisites" required maxlength="1000" rows="3">{values.prerequisites}</textarea>
+        </label>
+        <label class="field">
+          <span>General work description of the Internship / Project / Research (300–500 words)</span>
+          <textarea name="work_description" required maxlength="8000" rows="8">{values.work_description}</textarea>
+        </label>
+        <div class="row">
+          <label class="field">
+            <span>Foremost technical skill</span>
+            <input name="skill_primary" required maxlength="120" list="skill-list" value={values.skill_primary} />
+          </label>
+          <label class="field">
+            <span>Secondary technical skill</span>
+            <input name="skill_secondary" required maxlength="120" list="skill-list" value={values.skill_secondary} />
+          </label>
+          <label class="field">
+            <span>One more secondary skill</span>
+            <input name="skill_tertiary" required maxlength="120" list="skill-list" value={values.skill_tertiary} />
+          </label>
+        </div>
+        <datalist id="skill-list">
+          {facultyOfferSkills.map((s) => <option value={s} />)}
+        </datalist>
+        <label class="field">
+          <span>Preferable time for contacting the faculty</span>
+          <input name="contact_time" maxlength="200" value={values.contact_time} placeholder="e.g. After 5 PM at my office" />
+        </label>
         <label class="field">
           <span>Save as</span>
           <select name="status">
             {facultySettableStatuses.map((s) => (
-              <option value={s} selected={s === values.status}>{s === 'draft' ? 'Draft (keep editing)' : 'Submit for review'}</option>
+              <option value={s} selected={s === values.status}>{s === 'draft' ? 'Draft (keep editing)' : 'Submit for Admin review'}</option>
             ))}
           </select>
         </label>
@@ -215,7 +422,7 @@ const canSubmitNew = openCampaigns.length > 0;
 
     <p class="label">My offers ({mine.length})</p>
     {mine.length === 0 && !failed ? (
-      <p class="notice">You have not submitted any faculty offers yet.</p>
+      <p class="notice">You have not submitted any offers yet.</p>
     ) : (
       <div class="table-wrap">
         <table>
@@ -224,13 +431,14 @@ const canSubmitNew = openCampaigns.length > 0;
             {mine.map((o) => {
               const status = parseFacultyOfferStatus(o.status) ?? 'draft';
               const editable = facultyMayEditOffer(status);
+              const label = o.lab_centre || o.title;
               return (
                 <tr class:list={[status === 'ready_for_agc' && 'ok', status === 'rejected' && 'bad', status === 'revision_required' && 'warn']}>
                   <td>
-                    <strong>{o.title}</strong>
+                    <strong>{label}</strong>
                     <br />
-                    <span class="muted">{o.supervisor} · {o.slots} slot{o.slots === 1 ? '' : 's'}</span>
-                    {o.research && <><br /><span class="muted">{o.research}</span></>}
+                    <span class="muted">{o.supervisor} · {o.slots} intern{o.slots === 1 ? '' : 's'}{o.duration_weeks ? ` · ${o.duration_weeks}` : ''}</span>
+                    {(o.field_of_research || o.research) && <><br /><span class="muted">{o.field_of_research || o.research}</span></>}
                   </td>
                   <td>{o.division || <span class="muted">-</span>}</td>
                   <td>{facultyOfferStatusLabel(status)}</td>
@@ -259,6 +467,15 @@ const canSubmitNew = openCampaigns.length > 0;
   @media (min-width: 40rem) { .row { grid-template-columns: 1fr 1fr; } }
   .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); }
   .field input, .field textarea, .field select { font: inherit; }
+  .hint { color: color-mix(in srgb, var(--ink) 55%, transparent); font-size: 0.85em; }
+  .months .checks { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+  .months .check {
+    display: inline-flex; gap: 0.6rem; align-items: center;
+    width: auto; max-width: 100%; font-size: var(--fs-sm); cursor: pointer;
+  }
+  .months .check input { width: auto; margin: 0; }
+  .months .check-label { text-transform: none; letter-spacing: normal; font-weight: 400; color: inherit; }
+  .field--short textarea { min-height: 4.5rem; }
   .send { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }

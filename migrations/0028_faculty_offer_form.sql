@@ -1,0 +1,15 @@
+-- Google Form–aligned fields for offer generation (faculty → Admin CSV).
+ALTER TABLE faculty_offers ADD COLUMN personal_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN mobile TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN submitted_before TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN field_of_research TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN lab_centre TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN duration_weeks TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN preferred_months TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN prerequisites TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN work_description TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN skill_primary TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN skill_secondary TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN skill_tertiary TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN contact_time TEXT NOT NULL DEFAULT '';
+ALTER TABLE faculty_offers ADD COLUMN other_lab TEXT NOT NULL DEFAULT '';

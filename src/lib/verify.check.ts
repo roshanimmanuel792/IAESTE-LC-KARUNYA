@@ -16,7 +16,6 @@ import {
   fmtTime,
   checkAttendanceSession,
   checkEnrolmentAssessment,
-  checkFacultyOffer,
   checkIncomingActivity,
   checkIncomingCandidate,
   companyContactStatusLabel,
@@ -296,19 +295,53 @@ assert.equal(parseFacultyOfferStatus('ready_for_agc'), 'ready_for_agc');
 assert.equal(parseFacultyOfferStatus('nope'), null);
 assert.equal(facultyOfferStatusLabel('draft'), 'Draft');
 assert.equal(facultyOfferStatuses.length, 5);
-assert.equal(
-  checkFacultyOffer({
-    title: 'Robotics lab',
-    supervisor: 'Dr Rao',
-    division: 'Mechanical Engineering',
-    research: 'UAV control',
-    slots: '2',
-  }).errors.length,
-  0,
-);
-assert.ok(
-  checkFacultyOffer({ title: '', supervisor: '', division: 'Nope', research: '', slots: '0' }).errors.length >= 3,
-);
+{
+  const { checkFacultyOfferForm } = await import('./facultyOfferForm.ts');
+  assert.equal(
+    checkFacultyOfferForm({
+      supervisor: 'Dr Rao',
+      division: 'Mechanical Engineering',
+      personalEmail: '',
+      mobile: '9876543210',
+      submittedBefore: 'No',
+      fieldOfResearch: 'Robotics',
+      labCentre: 'Robotics lab',
+      slots: '2',
+      durationWeeks: '12',
+      preferredMonths: ['Sep 2026 - Dec 2026'],
+      prerequisites: 'Basic robotics and control systems knowledge required.',
+      workDescription:
+        'The intern will design and test a UAV control stack, document experimental results each week, and present progress to the lab team while collaborating with postgraduate researchers on flight experiments. Work includes sensor calibration, control tuning, data logging, literature review, and a short final report summarizing outcomes for the exchange office.',
+      skillPrimary: 'Robotics',
+      skillSecondary: 'Python',
+      skillTertiary: 'MATLAB',
+      contactTime: 'After 5 PM',
+      otherLab: '',
+    }).errors.length,
+    0,
+  );
+  assert.ok(
+    checkFacultyOfferForm({
+      supervisor: '',
+      division: '',
+      personalEmail: 'bad',
+      mobile: '1',
+      submittedBefore: '',
+      fieldOfResearch: '',
+      labCentre: '',
+      slots: '0',
+      durationWeeks: '2',
+      preferredMonths: [],
+      prerequisites: '',
+      workDescription: 'short',
+      skillPrimary: '',
+      skillSecondary: '',
+      skillTertiary: '',
+      contactTime: '',
+      otherLab: '',
+    }).errors.length >= 5,
+  );
+}
 
 // Application status pipeline (admin sets; students only see the label).
 assert.deepEqual(applicationStatuses, [

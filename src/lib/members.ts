@@ -118,13 +118,11 @@ export const nextStepsFor = (role: Role): NextStep[] => {
   const byRole: Partial<Record<Role, NextStep[]>> = {
     admin: [
       { title: 'Admin', href: '/portal/admin' },
+      { title: 'Offer generation', href: '/portal/admin/offer-generation' },
       { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
     outgoing: [{ title: 'Outgoing', href: '/portal/outgoing' }],
-    incoming: [
-      { title: 'Incoming', href: '/portal/incoming' },
-      { title: 'Faculty campaigns', href: '/portal/incoming/campaigns' },
-    ],
+    incoming: [{ title: 'Incoming', href: '/portal/incoming' }],
     faculty: [{ title: 'Faculty', href: '/portal/faculty' }],
     cma: [{ title: 'Corporate & CMA', href: '/portal/cma' }],
     hr: [{ title: 'IR-HR', href: '/portal/hr' }],
@@ -134,6 +132,7 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     itda: [{ title: 'IT-DA', href: '/portal/itda' }],
     super: [
       { title: 'Admin', href: '/portal/admin' },
+      { title: 'Offer generation', href: '/portal/admin/offer-generation' },
       { title: 'Email outbox', href: '/portal/admin/outbox' },
     ],
   };
@@ -384,6 +383,7 @@ export type FacultySettableStatus = (typeof facultySettableStatuses)[number];
 export const parseFacultySettableStatus = (raw: string | null | undefined): FacultySettableStatus | null =>
   facultySettableStatuses.includes(raw as FacultySettableStatus) ? (raw as FacultySettableStatus) : null;
 
+/** @deprecated Use checkFacultyOfferForm in facultyOfferForm.ts */
 export type FacultyOfferInput = {
   title: string;
   supervisor: string;
@@ -392,6 +392,7 @@ export type FacultyOfferInput = {
   slots: string;
 };
 
+/** @deprecated Use FacultyOfferFormValue */
 export type FacultyOfferValue = {
   title: string;
   supervisor: string;
@@ -399,25 +400,6 @@ export type FacultyOfferValue = {
   research: string;
   slots: number;
 };
-
-/** Committee-registered faculty placement. Division must be on the Karunya list when set. */
-export function checkFacultyOffer(input: FacultyOfferInput): { value?: FacultyOfferValue; errors: string[] } {
-  const errors: string[] = [];
-  const title = input.title.trim().replace(/\s+/g, ' ').slice(0, 160);
-  const supervisor = input.supervisor.trim().replace(/\s+/g, ' ').slice(0, 120);
-  const division = input.division.trim();
-  const research = input.research.trim().replace(/\s+/g, ' ').slice(0, 400);
-  const slotsRaw = input.slots.trim();
-  const slots = Number(slotsRaw);
-
-  if (title.length < 2) errors.push('Enter an offer / project title.');
-  if (supervisor.length < 2) errors.push('Enter the faculty supervisor’s name.');
-  if (division && !karunyaDivisions.includes(division as (typeof karunyaDivisions)[number]))
-    errors.push('Choose a Karunya division, or leave it blank.');
-  if (!slotsRaw || !Number.isInteger(slots) || slots < 1 || slots > 20) errors.push('Slots must be a whole number from 1 to 20.');
-
-  return errors.length ? { errors } : { value: { title, supervisor, division, research, slots }, errors };
-}
 
 // ---------- incoming candidates (international students coming to Karunya) ----------
 

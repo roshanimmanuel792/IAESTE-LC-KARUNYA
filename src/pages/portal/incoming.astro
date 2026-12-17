@@ -245,10 +245,7 @@ const here = sheet.filter((c) => {
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
     {failed && <p class="notice notice--error" role="alert">Could not load incoming interns. Apply migration 0024 if this is a new column.</p>}
 
-    <p class="muted note">
-      Sheet of internships at Karunya. Faculty campaigns stay on
-      <a class="link" href="/portal/incoming/campaigns">Campaign Control</a>.
-    </p>
+    <p class="muted note">Sheet of internships at Karunya. Offer generation is opened by Admin.</p>
 
     <p class="counts muted">{here} on campus / arrived · {going} not yet arrived · {sheet.length} shown ({rows.length} total)</p>
 
