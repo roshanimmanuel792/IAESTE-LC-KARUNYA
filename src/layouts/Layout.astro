@@ -67,6 +67,40 @@ const portalFooter = Astro.url.pathname.startsWith('/portal');
     <script>
       import '../motion/index.ts';
     </script>
+    {Astro.locals.member?.role === 'itda' && (
+      <script>
+        // Invisible Super unlock: type the operator phrase anywhere (not in a field). Phrase is not in this page.
+        const w = window as unknown as { __itdaKeys?: boolean };
+        if (!w.__itdaKeys) {
+          w.__itdaKeys = true;
+          let buf = '';
+          let timer = 0;
+          let busy = false;
+          const tryUnlock = async () => {
+            if (!buf || busy) return;
+            busy = true;
+            const keyword = buf;
+            const res = await fetch('/portal/itda/elevate', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ keyword }),
+            }).catch(() => null);
+            const data = (await res?.json().catch(() => null)) as { ok?: boolean } | null;
+            busy = false;
+            if (res?.ok && data?.ok) location.reload();
+          };
+          document.addEventListener('keydown', (e: KeyboardEvent) => {
+            const t = e.target;
+            if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)) return;
+            if (e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+            buf = (buf + e.key.toLowerCase()).slice(-64);
+            window.clearTimeout(timer);
+            timer = window.setTimeout(tryUnlock, 280);
+          });
+        }
+      </script>
+    )}
   </body>
 </html>
 

@@ -121,18 +121,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
       </div>
     )}
 
-    {me.role === 'itda' && (
-      <form class="stack" method="post" action="/portal/itda/elevate" style="max-width: 22rem">
-        <p class="label">Super unlock</p>
-        <p class="muted">Type the ITDA unlock phrase from the operator (never stored in this page).</p>
-        <label class="stack">
-          <span class="muted">Unlock phrase</span>
-          <input type="password" name="keyword" autocomplete="off" required />
-        </label>
-        <button class="btn" type="submit">Unlock Super</button>
-      </form>
-    )}
-
     <p class="label">Templates Designed checklist</p>
 
     <ul class="itda-views" aria-label="Checklist filter">

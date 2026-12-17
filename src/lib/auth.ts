@@ -12,9 +12,17 @@ export const oauthCookie = 'portal_oauth';
 // Secrets: `wrangler secret put` in production, .env locally.
 const env = (k: string) => (cf as unknown as Record<string, string | undefined>)[k];
 
+const itdaUnlockWant = () => (env('ITDA_SUPER_UNLOCK') ?? process.env.ITDA_SUPER_UNLOCK ?? '').trim().toLowerCase();
+
+/** True when the typed buffer is long enough to count as a real unlock attempt (keystroke buffers stay short until then). */
+export function itdaUnlockAttemptable(typed: string) {
+  const want = itdaUnlockWant();
+  return !!want && typed.trim().length >= want.length;
+}
+
 /** Compare a typed unlock phrase to `ITDA_SUPER_UNLOCK` without leaking length. Extra keys before the phrase still match. */
 export function itdaUnlockMatches(typed: string) {
-  const want = (env('ITDA_SUPER_UNLOCK') ?? process.env.ITDA_SUPER_UNLOCK ?? '').trim().toLowerCase();
+  const want = itdaUnlockWant();
   if (!want) return false;
   const got = typed.trim().toLowerCase();
   // Always hash fixed-width inputs so short guesses do not take a faster path.
