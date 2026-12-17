@@ -160,6 +160,14 @@ if (Astro.request.method === 'POST') {
         .prepare(`UPDATE offers SET is_open = 1, lifecycle = 'released', deadline = ?, deadline_time = ? WHERE id = ?`)
         .bind(date, time, id)
         .run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: 'offer_released',
+        entity: id,
+        detail: 'reopened',
+        ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
+      });
       return Astro.redirect(`/portal/admin?msg=restored&open=${id}#offer-${id}`);
     }
     reopenId = id;
@@ -351,6 +359,16 @@ if (Astro.request.method === 'POST') {
           'INSERT INTO offers (id, offer_number, country, field, company, min_weeks, max_weeks, deadline, deadline_time, description, stipend, cost_of_living, accommodation, working_hours, pdf_key, bytes, source, mode, divisions, release_opens_at, release_closes_at, lifecycle, is_open) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         ).bind(id, values.offer_number, values.country, values.field, values.company, min, max, values.deadline, values.deadline_time, values.description, values.stipend, values.cost_of_living, values.accommodation, values.working_hours, key, pdf?.size ?? 0, values.source, values.mode, values.divisions, values.release_opens_at, values.release_closes_at, lifecycle, isOpenForLifecycle(lifecycle)).run();
         if (key && bytes) await files().put(key, bytes, { metadata: { type: 'application/pdf' } });
+        if (lifecycle === 'released') {
+          await writeAudit({
+            actorEmail: me.email,
+            actorName: me.name,
+            action: 'offer_released',
+            entity: id,
+            detail: values.offer_number,
+            ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
+          });
+        }
         return Astro.redirect('/portal/admin?msg=released');
       } catch (e) {
         if (isUnique(e)) errors.push(`Offer ${values.offer_number} already exists.`);

@@ -3,17 +3,18 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { db, writeAudit, type PreferenceForm } from '../../lib/db';
+import { db, writeAudit, writeNotification, type PreferenceDrive, type PreferenceForm } from '../../lib/db';
 import {
   assignablePortfolioLabel,
   assignablePortfolios,
-  isCoordinatorRole,
+  isPortfolioHead,
   parseAssignablePortfolio,
   parsePreferenceStatus,
   portfolioLabel,
   portfolios,
   preferenceStatusLabel,
-  roles,
+  roleLabelForUser,
+  validEmail,
   type Member,
   type Portfolio,
   type Role,
@@ -21,12 +22,24 @@ import {
 
 const me = Astro.locals.member!;
 const messages: Record<string, string> = {
-  saved: 'Preference form saved.',
-  assigned: 'Portfolio assigned (member role updated when they are on the roster).',
-  deleted: 'Preference form deleted.',
+  drive: 'Preference form saved.',
+  published: 'Preference form published. Coordinators were notified.',
+  unpublished: 'Preference form unpublished.',
+  assigned: 'Portfolio assigned (read-only desk access for coordinators).',
+  deleted: 'Preference submission deleted.',
+  roster: 'Roster updated.',
+  readonly: 'This account is view-only.',
 };
 const errors: string[] = [];
-const values = { name: '', email: '', register_number: '', preferences: '', notes: '' };
+const driveValues = { title: '', introduction: '', published: '0' };
+const rosterValues = { name: '', email: '', role: 'coordinator' as 'coordinator' | 'probationer' };
+
+const notifyAdmins = async (title: string, body: string, href: string) => {
+  const { results } = await db()
+    .prepare(`SELECT email FROM members WHERE role IN ('admin', 'super')`)
+    .all<{ email: string }>();
+  await Promise.all(results.map((a) => writeNotification({ email: a.email, title, body, href })));
+};
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
@@ -35,39 +48,64 @@ if (Astro.request.method === 'POST') {
   const id = get('id', 36);
   const ip = Astro.request.headers.get('cf-connecting-ip') ?? '';
 
-  if (intent === 'pref-save') {
-    values.name = get('name', 100);
-    values.email = get('email', 200).toLowerCase();
-    values.register_number = get('register_number', 15).toUpperCase();
-    values.preferences = get('preferences', 800);
-    values.notes = get('notes', 1000);
-    if (values.name.length < 2) errors.push('Enter the member name.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email)) errors.push('Enter a valid email.');
-    if (!values.preferences) errors.push('Enter portfolio preferences (comma or line separated).');
+  if (intent === 'drive-save') {
+    driveValues.title = get('title', 160);
+    driveValues.introduction = get('introduction', 4000);
+    driveValues.published = form.get('published') === '1' ? '1' : '0';
+    if (!driveValues.title) errors.push('Enter a form title.');
     if (!errors.length) {
-      const pid = id || crypto.randomUUID();
+      const existing = await db().prepare(`SELECT id, published FROM preference_drive ORDER BY updated_at DESC LIMIT 1`).first<{ id: string; published: number }>();
+      const driveId = existing?.id || crypto.randomUUID();
+      const wasPublished = existing?.published === 1;
+      const nowPublished = driveValues.published === '1';
       await db()
         .prepare(
-          `INSERT INTO preference_forms (id, email, name, register_number, preferences, notes, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
-           ON CONFLICT(email) DO UPDATE SET
-             name = excluded.name,
-             register_number = excluded.register_number,
-             preferences = excluded.preferences,
-             notes = excluded.notes,
+          `INSERT INTO preference_drive (id, title, introduction, published, updated_at)
+           VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT(id) DO UPDATE SET
+             title = excluded.title,
+             introduction = excluded.introduction,
+             published = excluded.published,
              updated_at = excluded.updated_at`,
         )
-        .bind(pid, values.email, values.name, values.register_number, values.preferences, values.notes)
+        .bind(driveId, driveValues.title, driveValues.introduction, Number(driveValues.published))
         .run();
-      await writeAudit({
-        actorEmail: me.email,
-        actorName: me.name,
-        action: 'preference_saved',
-        entity: values.email,
-        detail: values.preferences.slice(0, 120),
-        ip,
-      });
-      return Astro.redirect('/portal/hr?msg=saved#preferences');
+      if (nowPublished && !wasPublished) {
+        const { results: coords } = await db()
+          .prepare(`SELECT email FROM members WHERE role = 'coordinator'`)
+          .all<{ email: string }>();
+        await Promise.all(
+          coords.map((c) =>
+            writeNotification({
+              email: c.email,
+              title: 'Preference form is open',
+              body: driveValues.title,
+              href: '/portal/preferences',
+            }),
+          ),
+        );
+        await writeAudit({
+          actorEmail: me.email,
+          actorName: me.name,
+          action: 'preference_published',
+          entity: driveId,
+          detail: driveValues.title,
+          ip,
+        });
+        return Astro.redirect('/portal/hr?msg=published#preferences');
+      }
+      if (!nowPublished && wasPublished) {
+        await writeAudit({
+          actorEmail: me.email,
+          actorName: me.name,
+          action: 'preference_unpublished',
+          entity: driveId,
+          detail: driveValues.title,
+          ip,
+        });
+        return Astro.redirect('/portal/hr?msg=unpublished#preferences');
+      }
+      return Astro.redirect('/portal/hr?msg=drive#preferences');
     }
   }
 
@@ -86,18 +124,21 @@ if (Astro.request.method === 'POST') {
           )
           .bind(portfolio, id)
           .run();
-        // Promote roster members onto desks only; never overwrite president/super/other desks.
         const existing = await db()
           .prepare(`SELECT email, role FROM members WHERE email = ?`)
           .bind(row.email)
           .first<{ email: string; role: Role }>();
-        if (existing && roles.includes(portfolio as Role) && existing.role === 'member') {
+        if (existing?.role === 'coordinator') {
           await db()
-            .prepare(
-              `UPDATE members SET role = ?, elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ? AND role = 'member'`,
-            )
+            .prepare(`UPDATE members SET desk_access = ? WHERE email = ? AND role = 'coordinator'`)
             .bind(portfolio, row.email)
             .run();
+          await writeNotification({
+            email: row.email,
+            title: 'Portfolio assigned',
+            body: `You have read-only access to ${assignablePortfolioLabel(portfolio)}.`,
+            href: `/portal/${portfolio}`,
+          });
         }
         await writeAudit({
           actorEmail: me.email,
@@ -117,30 +158,108 @@ if (Astro.request.method === 'POST') {
     await writeAudit({ actorEmail: me.email, actorName: me.name, action: 'preference_deleted', entity: id, ip });
     return Astro.redirect('/portal/hr?msg=deleted#preferences');
   }
+
+  if (intent === 'roster-add') {
+    rosterValues.name = get('name', 100);
+    rosterValues.email = get('email', 200).toLowerCase();
+    const role = get('role', 40) === 'probationer' ? 'probationer' : 'coordinator';
+    rosterValues.role = role;
+    if (rosterValues.name.length < 2) errors.push('Enter a name.');
+    if (!validEmail(rosterValues.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rosterValues.email))
+      errors.push('Enter a valid email.');
+    if (!errors.length) {
+      const existing = await db()
+        .prepare(`SELECT email, role, desk_access FROM members WHERE email = ?`)
+        .bind(rosterValues.email)
+        .first<{ email: string; role: Role; desk_access: string }>();
+      const wasMissing = !existing;
+      if (existing) {
+        const clearingCoord = existing.role === 'coordinator' && role !== 'coordinator';
+        await db()
+          .prepare(
+            `UPDATE members SET name = ?, role = ?, desk_access = CASE WHEN ? = 'coordinator' THEN desk_access ELSE '' END,
+             elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ?`,
+          )
+          .bind(rosterValues.name, role, role, rosterValues.email)
+          .run();
+        if (clearingCoord) {
+          await writeAudit({
+            actorEmail: me.email,
+            actorName: me.name,
+            action: 'coordinator_terminated',
+            entity: rosterValues.email,
+            detail: existing.desk_access || '',
+            ip,
+          });
+        }
+      } else {
+        await db()
+          .prepare(
+            `INSERT INTO members (email, name, role, register_number, division, desk_access)
+             VALUES (?, ?, ?, '', '', '')`,
+          )
+          .bind(rosterValues.email, rosterValues.name, role)
+          .run();
+      }
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: wasMissing ? 'member_added' : 'member_role',
+        entity: rosterValues.email,
+        detail: role,
+        ip,
+      });
+      const note = wasMissing
+        ? `${rosterValues.email} was not in the roster and was added as ${roleLabelForUser(role)} (no member offer access).`
+        : `${rosterValues.name} is now ${roleLabelForUser(role)}.`;
+      await writeNotification({ email: me.email, title: 'Roster update', body: note, href: '/portal/hr' });
+      await notifyAdmins('Roster update', note, '/portal/hr');
+      if (!wasMissing) {
+        await writeNotification({
+          email: rosterValues.email,
+          title: 'Your portal role was updated',
+          body: `Your role is now “${roleLabelForUser(role)}”.`,
+          href: '/portal/next-steps',
+        });
+      }
+      return Astro.redirect('/portal/hr?msg=roster#roster');
+    }
+  }
 }
 
 let members: Member[] = [];
 let prefs: PreferenceForm[] = [];
+let drive: PreferenceDrive | null = null;
 let failed = false;
 try {
-  const [m, p] = await Promise.all([
+  const [m, p, d] = await Promise.all([
     db().prepare(`SELECT * FROM members ORDER BY name`).all<Member>(),
     db().prepare(`SELECT * FROM preference_forms ORDER BY updated_at DESC`).all<PreferenceForm>(),
+    db().prepare(`SELECT * FROM preference_drive ORDER BY updated_at DESC LIMIT 1`).first<PreferenceDrive>(),
   ]);
   members = m.results;
   prefs = p.results;
+  drive = d;
 } catch (err) {
   console.error(err);
   failed = true;
 }
 
-const coordinators = members.filter((m) => isCoordinatorRole(m.role));
-const byRole = coordinators.reduce<Record<string, number>>((acc, m) => {
+if (drive && Astro.request.method !== 'POST') {
+  driveValues.title = drive.title;
+  driveValues.introduction = drive.introduction;
+  driveValues.published = drive.published === 1 ? '1' : '0';
+}
+
+const portfolioHeads = members.filter((m) => isPortfolioHead(m.role));
+const coordinators = members.filter((m) => m.role === 'coordinator');
+const probationers = members.filter((m) => m.role === 'probationer');
+const byRole = portfolioHeads.reduce<Record<string, number>>((acc, m) => {
   acc[m.role] = (acc[m.role] ?? 0) + 1;
   return acc;
 }, {});
 const sortBy = Astro.url.searchParams.get('sort') === 'name' ? 'name' : 'portfolio';
-const sortedCoordinators = [...coordinators].sort((a, b) =>
+const sortedHeads = [...portfolioHeads].sort((a, b) =>
   sortBy === 'name'
     ? a.name.localeCompare(b.name) || a.role.localeCompare(b.role)
     : a.role.localeCompare(b.role) || a.name.localeCompare(b.name),
@@ -163,26 +282,25 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
 
   <section class="container section-tight stack">
     {msg && <p class="notice notice--ok" role="status">{msg}</p>}
-    {failed && <p class="notice notice--error" role="alert">Could not load IR-HR data. Apply migration 0021 if needed.</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load IR-HR data. Apply migration 0029 if needed.</p>}
     {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
 
-    <p class="label" id="preferences">Preference forms ({prefs.length})</p>
-    <details class="panel" open={errors.length > 0 || prefs.length === 0}>
-      <summary class="h2">Add / update preference</summary>
+    <p class="label" id="preferences">Preference form</p>
+    <details class="panel" open={!drive || errors.length > 0}>
+      <summary class="h2">{drive ? 'Edit / publish preference form' : 'Create preference form'}</summary>
       <form class="form" method="post">
-        <input type="hidden" name="intent" value="pref-save" />
-        <div class="row">
-          <label class="field"><span>Name</span><input name="name" required maxlength="100" value={values.name} /></label>
-          <label class="field"><span>Email</span><input name="email" type="email" required maxlength="200" value={values.email} /></label>
-        </div>
-        <label class="field"><span>Register number</span><input name="register_number" maxlength="15" value={values.register_number} /></label>
-        <label class="field"><span>Preferences</span><textarea name="preferences" required rows="3" maxlength="800" placeholder="Outgoing, PR, Corporate & CMA, ITDA">{values.preferences}</textarea></label>
-        <label class="field"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000">{values.notes}</textarea></label>
-        <div class="send"><button class="btn" type="submit">Save preference</button></div>
+        <input type="hidden" name="intent" value="drive-save" />
+        <label class="field"><span>Title</span><input name="title" required maxlength="160" value={driveValues.title} placeholder="Portfolio preference form 2026-2027" /></label>
+        <label class="field"><span>Instructions</span><textarea name="introduction" rows="4" maxlength="4000" placeholder="What coordinators should include…">{driveValues.introduction}</textarea></label>
+        <label class="check"><input type="checkbox" name="published" value="1" checked={driveValues.published === '1'} /> Publish (coordinators can fill)</label>
+        <div class="send"><button class="btn" type="submit">Save form</button></div>
       </form>
     </details>
 
-    {prefs.length > 0 && (
+    <p class="label">Submissions ({prefs.length})</p>
+    {prefs.length === 0 && !failed ? (
+      <p class="muted">No coordinator submissions yet.</p>
+    ) : (
       <div class="table-wrap">
         <table>
           <thead><tr><th>Member</th><th>Preferences</th><th>Status</th><th>Assign</th></tr></thead>
@@ -224,6 +342,41 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
       </div>
     )}
 
+    <p class="label" id="roster">Coordinators & probationers</p>
+    <details class="panel">
+      <summary class="h2">Add / update coordinator or probationer</summary>
+      <form class="form" method="post">
+        <input type="hidden" name="intent" value="roster-add" />
+        <div class="row">
+          <label class="field"><span>Name</span><input name="name" required maxlength="100" value={rosterValues.name} /></label>
+          <label class="field"><span>Email</span><input name="email" type="email" required maxlength="200" value={rosterValues.email} /></label>
+        </div>
+        <label class="field">
+          <span>Role</span>
+          <select name="role">
+            <option value="coordinator" selected={rosterValues.role === 'coordinator'}>Coordinator</option>
+            <option value="probationer" selected={rosterValues.role === 'probationer'}>Probationer</option>
+          </select>
+        </label>
+        <div class="send"><button class="btn" type="submit">Save to roster</button></div>
+      </form>
+    </details>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Desk access</th></tr></thead>
+        <tbody>
+          {[...coordinators, ...probationers].map((m) => (
+            <tr>
+              <td>{m.name}</td>
+              <td class="muted">{m.email}</td>
+              <td>{roleLabelForUser(m.role)}</td>
+              <td>{m.desk_access ? (portfolios.includes(m.desk_access as Portfolio) ? portfolioLabel(m.desk_access as Portfolio) : m.desk_access) : <span class="muted">-</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
     <p class="label">Desk counts</p>
     <ul class="tiles">
       {Object.entries(byRole)
@@ -236,21 +389,21 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         ))}
     </ul>
 
-    <p class="label">Coordinators / heads ({coordinators.length})</p>
+    <p class="label">Portfolio heads ({portfolioHeads.length})</p>
     <p class="sort-links muted">
       <span>Sort by</span>
       <a class="link" href="/portal/hr?sort=portfolio" aria-current={sortBy === 'portfolio' ? 'page' : undefined}>portfolio</a>
       <span aria-hidden="true">·</span>
       <a class="link" href="/portal/hr?sort=name" aria-current={sortBy === 'name' ? 'page' : undefined}>name</a>
     </p>
-    {coordinators.length === 0 && !failed ? (
-      <p class="muted">No coordinator roles on the roster yet.</p>
+    {portfolioHeads.length === 0 && !failed ? (
+      <p class="muted">No portfolio heads on the roster yet.</p>
     ) : (
       <div class="table-wrap">
         <table>
           <thead><tr><th>Name</th><th>Email</th><th>Register</th><th>Division</th><th>Portfolio / desk</th></tr></thead>
           <tbody>
-            {sortedCoordinators.map((m) => (
+            {sortedHeads.map((m) => (
               <tr>
                 <td><a class="link" href={`/portal/hr/member?email=${encodeURIComponent(m.email)}`}>{m.name}</a></td>
                 <td class="muted">{m.email}</td>
@@ -274,12 +427,13 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
   .pref-acts { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); }
-  .assign { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
-  .assign select { font: inherit; }
+  .assign { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; }
+  .assign select { font: inherit; min-width: 10rem; }
+  .assign .btn { margin-inline-start: 0.25rem; }
   .inline { display: inline; margin: 0; }
   .panel { border: 1px solid var(--line); padding: var(--s-4); }
-  .panel summary { cursor: pointer; margin-bottom: var(--s-3); }
-  .sort-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.55rem; font-size: var(--fs-sm); margin: calc(var(--s-2) * -1) 0 var(--s-3); min-width: 0; overflow-wrap: anywhere; }
-  .sort-links a { white-space: nowrap; }
-  .sort-links a[aria-current='page'] { font-weight: 600; text-decoration: underline; }
+  .check { display: flex; gap: 0.5rem; align-items: center; }
+  .row { display: grid; gap: var(--s-4); }
+  @media (min-width: 40rem) { .row { grid-template-columns: 1fr 1fr; } }
+  .sort-links { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 </style>

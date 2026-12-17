@@ -5,7 +5,13 @@ import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
 import { type Member, type Role } from '../../lib/auth';
 import { db, writeAudit, writeNotification } from '../../lib/db';
-import { assignableRolesFor, canEditMemberRole, karunyaDivisions, portfolioLabel, portfolios, type Portfolio } from '../../lib/members';
+import {
+  assignableRolesFor,
+  canEditMemberRole,
+  karunyaDivisions,
+  roleLabelForAssigner,
+  roleLabelForUser,
+} from '../../lib/members';
 import { canManageMemberRoles } from '../../lib/offerForm';
 
 const me = Astro.locals.member!;
@@ -26,7 +32,10 @@ if (Astro.request.method === 'POST') {
     const role = get('role', 40) as Role;
     const division = get('division', 80);
     const removing = form.get('intent') === 'member-remove';
-    const target = await db().prepare('SELECT role FROM members WHERE email = ?').bind(email).first<{ role: Role }>();
+    const target = await db()
+      .prepare('SELECT role, desk_access FROM members WHERE email = ?')
+      .bind(email)
+      .first<{ role: Role; desk_access: string }>();
     if (email === me.email) errors.push("You can't change or remove your own account.");
     else if (!target) errors.push('Member not found.');
     else if (!removing && !allowedRoles.includes(role)) errors.push('You cannot assign that desk.');
@@ -35,27 +44,34 @@ if (Astro.request.method === 'POST') {
     else if (!canEditMemberRole(me.role, target.role, removing ? 'remove' : role))
       errors.push('Only a Super account can change a Super account or grant the Super role.');
     else {
+      const clearingCoord = !removing && target.role === 'coordinator' && role !== 'coordinator';
       await (removing
         ? db().prepare('DELETE FROM members WHERE email = ?').bind(email)
         : db()
             .prepare(
-              'UPDATE members SET role = ?, division = ?, elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ?',
+              `UPDATE members SET role = ?, division = ?,
+               desk_access = CASE WHEN ? = 'coordinator' THEN desk_access ELSE '' END,
+               elevate_epoch = COALESCE(elevate_epoch, 0) + 1 WHERE email = ?`,
             )
-            .bind(role, division, email)
+            .bind(role, division, role, email)
       ).run();
       await writeAudit({
         actorEmail: me.email,
         actorName: me.name,
-        action: removing ? 'member_removed' : 'member_role',
+        action: removing
+          ? 'member_removed'
+          : clearingCoord
+            ? 'coordinator_terminated'
+            : 'member_role',
         entity: email,
-        detail: removing ? '' : role,
+        detail: removing ? '' : clearingCoord ? target.desk_access || role : role,
         ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
       });
       if (!removing) {
         await writeNotification({
           email,
           title: 'Your portal role was updated',
-          body: `Your role is now “${role}”.`,
+          body: `Your role is now “${roleLabelForUser(role)}”.`,
           href: '/portal/next-steps',
         });
       }
@@ -74,8 +90,6 @@ try {
   failed = true;
 }
 const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
-const roleLabel = (r: string) =>
-  r === 'super' ? 'Super' : portfolios.includes(r as Portfolio) ? portfolioLabel(r as Portfolio) : r;
 ---
 
 <Layout title="Member roles">
@@ -102,14 +116,14 @@ const roleLabel = (r: string) =>
                   <td>{m.register_number || <span class="muted">-</span>}</td>
                   <td>
                     {locked ? (
-                      <span class="muted">{roleLabel(m.role)}{m.email === me.email ? ' (you)' : ''} · {m.division || 'no division'}</span>
+                      <span class="muted">{roleLabelForUser(m.role)}{m.email === me.email ? ' (you)' : ''} · {m.division || 'no division'}</span>
                     ) : (
                       <form method="post" class="inline">
                         <input type="hidden" name="intent" value="member-role" />
                         <input type="hidden" name="email" value={m.email} />
                         <select name="role" aria-label={`Role for ${m.name}`}>
                           {allowedRoles.map((r) => (
-                            <option value={r} selected={r === m.role}>{roleLabel(r)}</option>
+                            <option value={r} selected={r === m.role}>{roleLabelForAssigner(r)}</option>
                           ))}
                         </select>
                         <select name="division" aria-label={`Division for ${m.name}`}>

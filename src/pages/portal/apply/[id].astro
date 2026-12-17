@@ -3,7 +3,7 @@ export const prerender = false;
 import Layout from '../../../layouts/Layout.astro';
 import PageIntro from '../../../components/PageIntro.astro';
 import PortalNav from '../../../components/PortalNav.astro';
-import { applicationsToday, dailyApplicationCap, db, esc, files, fmtDate, fmtDeadline, isUnique, storageCap, storageUsed, todayIST, weeks, type Offer } from '../../../lib/db';
+import { applicationsToday, dailyApplicationCap, db, esc, files, fmtDate, fmtDeadline, isUnique, storageCap, storageUsed, todayIST, weeks, writeAudit, type Offer } from '../../../lib/db';
 import { docKind, marksheetKind, maxLinksText, maxUpload, mime, parseLinks, type Kind } from '../../../lib/files';
 import { applyLimit } from '../../../lib/limit';
 import { canApplyOffers, checkApplicant, home, offerVisibleTo } from '../../../lib/members';
@@ -94,6 +94,14 @@ if (Astro.request.method === 'POST' && accepting && !already) {
           );
           const failed = writes.find((write) => write.status === 'rejected');
           if (failed?.status === 'rejected') throw failed.reason;
+          await writeAudit({
+            actorEmail: member.email,
+            actorName: member.name,
+            action: 'application_submitted',
+            entity: offer.id,
+            detail: offer.offer_number,
+            ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
+          });
           done = true;
         } catch (e) {
           // Never leave an application row pointing at missing files.

@@ -196,6 +196,15 @@ export type PreferenceForm = {
   updated_at: string;
 };
 
+export type PreferenceDrive = {
+  id: string;
+  title: string;
+  introduction: string;
+  published: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlacementFee = {
   id: string;
   student_name: string;

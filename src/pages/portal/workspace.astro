@@ -3,13 +3,19 @@ export const prerender = false;
 import Layout from '../../layouts/Layout.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PortalNav from '../../components/PortalNav.astro';
-import { canAccess, workspaceTiles } from '../../lib/members';
+import { canAccess, roleLabelForUser, workspaceTiles } from '../../lib/members';
 
 const member = Astro.locals.member!;
 const visible = workspaceTiles.filter((t) => {
   if (!('portfolio' in t)) return true;
-  if (t.portfolio === 'president' && member.role !== 'president' && member.role !== 'super') return false;
-  return canAccess(member.role, t.portfolio);
+  if (
+    t.portfolio === 'president' &&
+    member.role !== 'president' &&
+    member.role !== 'super' &&
+    member.role !== 'super_ro'
+  )
+    return false;
+  return canAccess(member.role, t.portfolio, member.desk_access ?? '');
 });
 const deskTiles = visible.filter((t) => !('kind' in t && t.kind === 'faculty'));
 const facultyTiles = visible.filter((t) => 'kind' in t && t.kind === 'faculty');
@@ -21,7 +27,7 @@ const facultyTiles = visible.filter((t) => 'kind' in t && t.kind === 'faculty');
   </PageIntro>
 
   <section class="container section-tight stack">
-    <p class="label">Desks · {member.role}</p>
+    <p class="label">Desks · {roleLabelForUser(member.role)}</p>
     <ul class="rows list">
       {deskTiles.map((t) => (
         <li class="action-row">

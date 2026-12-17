@@ -4,42 +4,83 @@ import Layout from '../../../layouts/Layout.astro';
 import PageIntro from '../../../components/PageIntro.astro';
 import PortalNav from '../../../components/PortalNav.astro';
 import { db, type AuditRow } from '../../../lib/db';
+import { isSuperRole, majorAuditActions } from '../../../lib/members';
+
+const me = Astro.locals.member!;
+if (!isSuperRole(me.role)) return new Response('Not found', { status: 404 });
+
+const q = (Astro.url.searchParams.get('q') ?? '').trim().slice(0, 120);
+const kind = Astro.url.searchParams.get('kind') === 'minor' ? 'minor' : Astro.url.searchParams.get('kind') === 'major' ? 'major' : 'all';
 
 let rows: AuditRow[] = [];
 let failed = false;
 try {
   const { results } = await db()
-    .prepare(`SELECT * FROM audit_log ORDER BY at DESC LIMIT 200`)
+    .prepare(`SELECT * FROM audit_log ORDER BY at DESC LIMIT 500`)
     .all<AuditRow>();
   rows = results;
 } catch (e) {
   console.error(e);
   failed = true;
 }
+
+const majorSet = new Set<string>(majorAuditActions);
+const isMajor = (action: string) => majorSet.has(action) || /^(member_|preference_|offer_|application_|coordinator_)/.test(action);
+
+let filtered = rows;
+if (kind === 'major') filtered = filtered.filter((r) => isMajor(r.action));
+if (kind === 'minor') filtered = filtered.filter((r) => !isMajor(r.action));
+if (q) {
+  const needle = q.toLowerCase();
+  filtered = filtered.filter(
+    (r) =>
+      r.action.toLowerCase().includes(needle) ||
+      r.actor_email.toLowerCase().includes(needle) ||
+      r.actor_name.toLowerCase().includes(needle) ||
+      r.entity.toLowerCase().includes(needle) ||
+      r.detail.toLowerCase().includes(needle),
+  );
+}
 ---
 
-<Layout title="Audit log">
+<Layout title="Activity log">
   <PageIntro
-    label="Admin"
-    title="Audit <br />log."
+    label="Super"
+    title="Activity <br />log."
   >
     <PortalNav />
   </PageIntro>
 
   <section class="container section-tight stack">
-    <p class="label"><a class="link" href="/portal/admin">← Admin</a> · {rows.length} recent</p>
+    <p class="label"><a class="link" href="/portal/admin">← Admin</a> · {filtered.length} shown</p>
+    <form class="filters" method="get">
+      <label class="field">
+        <span>Search</span>
+        <input name="q" type="search" value={q} placeholder="Action, email, entity…" maxlength="120" />
+      </label>
+      <label class="field">
+        <span>Kind</span>
+        <select name="kind">
+          <option value="all" selected={kind === 'all'}>All</option>
+          <option value="major" selected={kind === 'major'}>Major</option>
+          <option value="minor" selected={kind === 'minor'}>Minor</option>
+        </select>
+      </label>
+      <button class="btn" type="submit">Filter</button>
+    </form>
     {failed && <p class="notice notice--error" role="alert">Couldn’t load audit log. Apply migration 0019 if needed.</p>}
-    {!failed && rows.length === 0 && <p class="notice">No audit entries yet. Actions start recording once desks write to the log.</p>}
-    {rows.length > 0 && (
+    {!failed && filtered.length === 0 && <p class="notice">No matching audit entries.</p>}
+    {filtered.length > 0 && (
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Time</th><th>User</th><th>Action</th><th>Entity</th><th>Detail</th><th>IP</th></tr>
+            <tr><th>Time</th><th>Kind</th><th>User</th><th>Action</th><th>Entity</th><th>Detail</th><th>IP</th></tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {filtered.map((r) => (
               <tr>
                 <td class="muted">{r.at.replace('T', ' ').replace('Z', '')}</td>
+                <td>{isMajor(r.action) ? 'Major' : 'Minor'}</td>
                 <td>
                   <strong>{r.actor_name || '-'}</strong>
                   <br />
@@ -60,6 +101,8 @@ try {
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--s-5); }
+  .filters { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: flex-end; }
+  .filters .field { min-width: 12rem; }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
   th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }

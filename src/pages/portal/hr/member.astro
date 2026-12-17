@@ -4,7 +4,7 @@ import Layout from '../../../layouts/Layout.astro';
 import PageIntro from '../../../components/PageIntro.astro';
 import PortalNav from '../../../components/PortalNav.astro';
 import { db, type PreferenceForm } from '../../../lib/db';
-import { isCoordinatorRole, parsePreferenceStatus, preferenceStatusLabel, type Member } from '../../../lib/members';
+import { isPortfolioHead, parsePreferenceStatus, preferenceStatusLabel, roleLabelForUser, type Member } from '../../../lib/members';
 
 const email = (Astro.url.searchParams.get('email') ?? '').trim().toLowerCase();
 if (!email) return Astro.redirect('/portal/hr');
@@ -56,7 +56,7 @@ const titleName = (person?.name || pref?.name || 'Profile').replace(/[&<>"']/g, 
           <div><dt class="muted">Email</dt><dd>{person.email}</dd></div>
           <div><dt class="muted">Register</dt><dd>{person.register_number || '-'}</dd></div>
           <div><dt class="muted">Division</dt><dd>{person.division || '-'}</dd></div>
-          <div><dt class="muted">Current desk</dt><dd>{person.role}{isCoordinatorRole(person.role) ? '' : ' (member)'}</dd></div>
+          <div><dt class="muted">Role</dt><dd>{roleLabelForUser(person.role)}{person.desk_access ? ` · desk ${person.desk_access}` : ''}{isPortfolioHead(person.role) ? '' : person.role === 'member' ? '' : ''}</dd></div>
           <div><dt class="muted">On roster since</dt><dd>{person.created_at.slice(0, 10)}</dd></div>
         </dl>
       </>

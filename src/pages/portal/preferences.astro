@@ -1,0 +1,127 @@
+---
+export const prerender = false;
+import Layout from '../../layouts/Layout.astro';
+import PageIntro from '../../components/PageIntro.astro';
+import PortalNav from '../../components/PortalNav.astro';
+import { db, writeAudit, type PreferenceDrive, type PreferenceForm } from '../../lib/db';
+import { assignablePortfolioLabel, assignablePortfolios } from '../../lib/members';
+
+const me = Astro.locals.member!;
+if (me.role !== 'coordinator') return new Response('Not found', { status: 404 });
+
+const messages: Record<string, string> = {
+  saved: 'Preference saved.',
+};
+const errors: string[] = [];
+const values = { preferences: '', notes: '' };
+
+let drive: PreferenceDrive | null = null;
+let mine: PreferenceForm | null = null;
+let failed = false;
+try {
+  drive = await db()
+    .prepare(`SELECT * FROM preference_drive ORDER BY updated_at DESC LIMIT 1`)
+    .first<PreferenceDrive>();
+  mine = await db()
+    .prepare(`SELECT * FROM preference_forms WHERE email = ?`)
+    .bind(me.email)
+    .first<PreferenceForm>();
+} catch (e) {
+  console.error(e);
+  failed = true;
+}
+
+if (mine && Astro.request.method !== 'POST') {
+  values.preferences = mine.preferences;
+  values.notes = mine.notes;
+}
+
+const published = !!drive && drive.published === 1;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const get = (k: string, max = 2000) => String(form.get(k) ?? '').trim().slice(0, max);
+  if (!published) {
+    errors.push('The preference form is not open right now.');
+  } else {
+    values.preferences = get('preferences', 800);
+    values.notes = get('notes', 1000);
+    if (!values.preferences) errors.push('Enter your portfolio preferences.');
+    if (!errors.length) {
+      const pid = mine?.id || crypto.randomUUID();
+      await db()
+        .prepare(
+          `INSERT INTO preference_forms (id, email, name, register_number, preferences, notes, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+           ON CONFLICT(email) DO UPDATE SET
+             name = excluded.name,
+             register_number = excluded.register_number,
+             preferences = excluded.preferences,
+             notes = excluded.notes,
+             updated_at = excluded.updated_at`,
+        )
+        .bind(pid, me.email, me.name, me.register_number || '', values.preferences, values.notes)
+        .run();
+      await writeAudit({
+        actorEmail: me.email,
+        actorName: me.name,
+        action: 'preference_saved',
+        entity: me.email,
+        detail: values.preferences.slice(0, 120),
+        ip: Astro.request.headers.get('cf-connecting-ip') ?? '',
+      });
+      return Astro.redirect('/portal/preferences?msg=saved');
+    }
+  }
+}
+
+const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
+---
+
+<Layout title="Preference form">
+  <PageIntro label="Coordinator" title="Preference <br />form.">
+    <PortalNav />
+  </PageIntro>
+
+  <section class="container section-tight stack">
+    {msg && <p class="notice notice--ok" role="status">{msg}</p>}
+    {failed && <p class="notice notice--error" role="alert">Could not load the preference form. Apply migration 0029 if needed.</p>}
+    {errors.length > 0 && <div class="notice notice--error" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+
+    {!published ? (
+      <p class="notice">No preference form is published yet. IR-HR will notify you when it opens.</p>
+    ) : (
+      <>
+        <div class="window-meta">
+          <p class="window-title"><strong>{drive!.title || 'Portfolio preferences'}</strong></p>
+          {drive!.introduction && <p class="muted">{drive!.introduction}</p>}
+        </div>
+        {mine?.status === 'assigned' && mine.assigned_portfolio && (
+          <p class="notice notice--ok" role="status">
+            Assigned: {assignablePortfolios.includes(mine.assigned_portfolio as (typeof assignablePortfolios)[number])
+              ? assignablePortfolioLabel(mine.assigned_portfolio as (typeof assignablePortfolios)[number])
+              : mine.assigned_portfolio}
+            (read-only desk access).
+          </p>
+        )}
+        <form class="form" method="post">
+          <label class="field">
+            <span>Preferences</span>
+            <textarea name="preferences" required rows="4" maxlength="800" placeholder="e.g. Outgoing, PR, IT-DA">{values.preferences}</textarea>
+          </label>
+          <label class="field">
+            <span>Notes</span>
+            <textarea name="notes" rows="2" maxlength="1000">{values.notes}</textarea>
+          </label>
+          <div class="send"><button class="btn" type="submit">Save preference</button></div>
+        </form>
+      </>
+    )}
+  </section>
+</Layout>
+
+<style>
+  .stack { display: flex; flex-direction: column; gap: var(--s-5); }
+  .window-meta { display: flex; flex-direction: column; gap: 0.35rem; }
+  .window-title { margin: 0; }
+</style>

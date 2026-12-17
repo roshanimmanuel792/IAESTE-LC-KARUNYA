@@ -72,9 +72,12 @@ import {
   canonicalDivision,
   cohortOf,
   isCoordinatorRole,
+  isReadOnlyPortal,
+  isSuperRole,
   parseAssignablePortfolio,
   portfolioLabel,
   portfolios,
+  roleLabelForUser,
   ticketSubmitKind,
   parseApplicationStatus,
   parseDivisions,
@@ -148,6 +151,13 @@ assert.equal(isCoordinatorRole('member'), false);
 assert.equal(isCoordinatorRole('faculty'), false);
 assert.equal(isCoordinatorRole('president'), true);
 assert.equal(isCoordinatorRole('itda'), true);
+assert.equal(isCoordinatorRole('coordinator'), false);
+assert.equal(isSuperRole('super_ro'), true);
+assert.equal(isReadOnlyPortal('super_ro'), true);
+assert.equal(isReadOnlyPortal('coordinator'), true);
+assert.equal(roleLabelForUser('super_ro'), 'Super');
+assert.equal(home('coordinator'), '/portal/preferences');
+assert.equal(home('super_ro'), '/portal/workspace');
 assert.equal(cohortOf('URK24CS1001', 'a@karunya.edu.in'), 'URK24');
 assert.equal(cohortOf('PRK25ME1', 'a@karunya.edu.in'), 'PRK');
 assert.equal(cohortOf('RRK24CE1', 'a@karunya.edu.in'), 'RRK');
@@ -175,6 +185,10 @@ assert.equal(canAccess('member', 'incoming'), false);
 assert.equal(canAccess('faculty', 'faculty'), true);
 assert.equal(canAccess('faculty', 'incoming'), false);
 assert.equal(canAccess('admin', 'faculty'), false);
+assert.equal(canAccess('super_ro', 'admin'), true);
+assert.equal(canAccess('coordinator', 'outgoing', 'outgoing'), true);
+assert.equal(canAccess('coordinator', 'outgoing', 'admin'), false);
+assert.equal(canAccess('probationer', 'admin'), false);
 assert.ok(desks.includes('faculty'));
 assert.ok(!desks.includes('member' as never));
 assert.equal(canApplyOffers('member'), true);
@@ -621,22 +635,28 @@ assert.equal(await readDoc(new TextEncoder().encode('not a document')), null);
   assert.equal(noisy.values.field, undefined);
   assert.ok(divisionsForOffer({ field: 'Computer Science', workkind: 'software' }).includes('Computer Science and Engineering'));
   assert.equal(canManageMemberRoles('admin'), false);
-  assert.equal(canManageMemberRoles('itda'), false);
+  assert.equal(canManageMemberRoles('itda'), true);
   assert.equal(canManageMemberRoles('president'), true);
   assert.equal(canManageMemberRoles('super'), true);
 }
 assert.ok(!assignableRolesFor('itda').includes('super'));
+assert.ok(!assignableRolesFor('itda').includes('super_ro'));
 assert.ok(!assignableRolesFor('itda').includes('president'));
 assert.ok(assignableRolesFor('itda').includes('itda'));
+assert.ok(assignableRolesFor('itda').includes('coordinator'));
 assert.ok(assignableRolesFor('president').includes('president'));
 assert.ok(!assignableRolesFor('president').includes('super'));
 assert.ok(assignableRolesFor('super').includes('super'));
+assert.ok(assignableRolesFor('super').includes('super_ro'));
+assert.ok(assignableRolesFor('hr').includes('coordinator'));
 assert.equal(canEditMemberRole('itda', 'member', 'super'), false);
 assert.equal(canEditMemberRole('itda', 'member', 'president'), false);
 assert.equal(canEditMemberRole('itda', 'president', 'itda'), false);
 assert.equal(canEditMemberRole('itda', 'super', 'member'), false);
 assert.equal(canEditMemberRole('itda', 'member', 'hr'), true);
 assert.equal(canEditMemberRole('president', 'member', 'itda'), true);
+assert.equal(canEditMemberRole('hr', 'member', 'coordinator'), true);
+assert.equal(canEditMemberRole('hr', 'member', 'admin'), false);
 assert.equal(canEditMemberRole('president', 'super', 'member'), false);
 assert.equal(canEditMemberRole('super', 'itda', 'super'), true);
 assert.equal(canViewTickets('itda', 'desk'), true);

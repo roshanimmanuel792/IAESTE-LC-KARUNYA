@@ -17,9 +17,11 @@ export type Portfolio = (typeof portfolios)[number];
 /** Faculty keeps a gated /portal/faculty desk but is not listed with LC portfolios. */
 export type Desk = Portfolio | 'faculty';
 export const desks: readonly Desk[] = [...portfolios, 'faculty'];
-export type Role = Desk | 'super' | 'member';
+export type Role = Desk | 'super' | 'super_ro' | 'member' | 'coordinator' | 'probationer';
 export const roles: Role[] = [
   'member',
+  'probationer',
+  'coordinator',
   'admin',
   'outgoing',
   'hr',
@@ -30,6 +32,7 @@ export const roles: Role[] = [
   'pr',
   'finance',
   'itda',
+  'super_ro',
   'super',
 ];
 export type Member = {
@@ -42,40 +45,91 @@ export type Member = {
   graduation_year: string;
   /** Bumped on every role change so an old ITDA Super elevate cookie stops working. */
   elevate_epoch: number;
+  /** Portfolio desk a coordinator may open read-only (empty until HR assigns). */
+  desk_access: string;
   created_at: string;
 };
 
-/** Each desk only its own; Super opens everything. Faculty is only its own desk. */
-export const canAccess = (role: Role | null | undefined, p: Desk) => role === 'super' || role === p;
+/** Full Super or lookalike view Super (same UI label). */
+export const isSuperRole = (role: Role | null | undefined) => role === 'super' || role === 'super_ro';
+
+/** Cannot mutate desks (except coordinator preference fill / tickets — handled in middleware). */
+export const isReadOnlyPortal = (role: Role | null | undefined) => role === 'super_ro' || role === 'coordinator';
+
+/** Each desk only its own; Super / Super(view) open everything; coordinator uses desk_access. */
+export const canAccess = (role: Role | null | undefined, p: Desk, deskAccess = '') =>
+  role === 'super' || role === 'super_ro' || role === p || (role === 'coordinator' && deskAccess === p);
 
 const portfolioHomes: Role[] = ['admin', 'outgoing', 'hr', 'cma', 'incoming', 'faculty', 'president', 'pr', 'finance', 'itda'];
 
 /** Where a member lands after signing in. Super → workspace launcher. */
-export const home = (role: Role) =>
-  role === 'super' ? '/portal/workspace' : portfolioHomes.includes(role) ? `/portal/${role}` : '/portal';
+export const home = (role: Role) => {
+  if (isSuperRole(role)) return '/portal/workspace';
+  if (role === 'coordinator') return '/portal/preferences';
+  if (portfolioHomes.includes(role)) return `/portal/${role}`;
+  return '/portal';
+};
 
 /** Only student members apply to outbound offers. Portfolio / faculty / super use their desks. */
 export const canApplyOffers = (role: Role | null | undefined) => role === 'member';
 
+/** Label shown to the signed-in user (super_ro looks like Super). */
+export const roleLabelForUser = (role: Role | string) => {
+  if (role === 'super' || role === 'super_ro') return 'Super';
+  if (role === 'coordinator') return 'Coordinator';
+  if (role === 'probationer') return 'Probationer';
+  if (role === 'member') return 'Member';
+  if (role === 'faculty') return 'Faculty';
+  if ((portfolios as readonly string[]).includes(role)) return portfolioLabel(role as Portfolio);
+  return role;
+};
+
+/** Label in role pickers (assigners can tell Super vs Super view apart). */
+export const roleLabelForAssigner = (role: Role | string) =>
+  role === 'super_ro' ? 'Super (view)' : roleLabelForUser(role);
+
 /** Roles this actor may set on someone else. ITDA cannot grant President or Super. */
 export function assignableRolesFor(actor: Role): Role[] {
   if (actor === 'super') return [...roles];
-  if (actor === 'president') return roles.filter((r) => r !== 'super');
-  if (actor === 'itda') return roles.filter((r) => r !== 'super' && r !== 'president');
+  if (actor === 'president') return roles.filter((r) => r !== 'super' && r !== 'super_ro');
+  if (actor === 'itda')
+    return roles.filter((r) => r !== 'super' && r !== 'super_ro' && r !== 'president');
+  if (actor === 'hr') return ['coordinator', 'probationer', 'member'];
   return [];
 }
 
 /** Whether this actor may change or remove that member. Super is only editable by Super. */
 export function canEditMemberRole(actor: Role, target: Role, next?: Role | 'remove'): boolean {
   if (actor === 'super') return true;
-  if (target === 'super' || next === 'super') return false;
+  if (target === 'super' || target === 'super_ro' || next === 'super' || next === 'super_ro') return false;
   if (actor === 'itda' && (target === 'president' || next === 'president')) return false;
+  if (actor === 'hr') {
+    const hrSet = ['coordinator', 'probationer', 'member'] as const;
+    if (next && next !== 'remove' && !(hrSet as readonly string[]).includes(next)) return false;
+    return (hrSet as readonly string[]).includes(target) || target === 'member' || !target;
+  }
   return actor === 'president' || actor === 'itda';
 }
 
-/** LC portfolio heads on the HR directory (not members, super, or faculty). */
-export const isCoordinatorRole = (role: Role | null | undefined) =>
+/** LC portfolio heads on the HR directory (desk roles, not the coordinator role). */
+export const isPortfolioHead = (role: Role | null | undefined) =>
   !!role && (portfolios as readonly string[]).includes(role);
+
+/** @deprecated Use isPortfolioHead — kept so older imports keep working. */
+export const isCoordinatorRole = isPortfolioHead;
+
+/** Major audit actions (searchable logs). */
+export const majorAuditActions = [
+  'member_added',
+  'member_role',
+  'member_removed',
+  'preference_assigned',
+  'preference_published',
+  'preference_unpublished',
+  'coordinator_terminated',
+  'offer_released',
+  'application_submitted',
+] as const;
 
 export const ticketKinds = ['desk', 'student'] as const;
 export type TicketKind = (typeof ticketKinds)[number];
@@ -89,7 +143,7 @@ export const ticketStatusLabel = (s: TicketStatus) => (s === 'done' ? 'Done' : '
 
 /** Desk feature/bug tickets → IT-DA (+ President). Student offer doubts → Admin (+ President). */
 export const canViewTickets = (role: Role | null | undefined, kind: TicketKind) =>
-  role === 'super' ||
+  isSuperRole(role) ||
   role === 'president' ||
   (kind === 'desk' && role === 'itda') ||
   (kind === 'student' && role === 'admin');
@@ -97,6 +151,9 @@ export const canViewTickets = (role: Role | null | undefined, kind: TicketKind) 
 /** Who may open the floating submit widget. IT-DA receives desk tickets; they don't file them. */
 export const ticketSubmitKind = (role: Role | null | undefined): TicketKind | null => {
   if (!role || role === 'super' || role === 'itda') return null;
+  // super_ro may file desk tickets (read-only Super’s escape hatch).
+  if (role === 'super_ro') return 'desk';
+  if (role === 'coordinator' || role === 'probationer') return 'desk';
   return role === 'member' ? 'student' : 'desk';
 };
 
@@ -115,6 +172,12 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     ];
   }
   const common: NextStep[] = [{ title: 'Workspace', href: '/portal/workspace' }];
+  const superSteps: NextStep[] = [
+    { title: 'Admin', href: '/portal/admin' },
+    { title: 'Offer generation', href: '/portal/admin/offer-generation' },
+    { title: 'Email outbox', href: '/portal/admin/outbox' },
+    { title: 'Activity log', href: '/portal/admin/audit' },
+  ];
   const byRole: Partial<Record<Role, NextStep[]>> = {
     admin: [
       { title: 'Admin', href: '/portal/admin' },
@@ -130,11 +193,10 @@ export const nextStepsFor = (role: Role): NextStep[] => {
     pr: [{ title: 'Public Relations', href: '/portal/pr' }],
     finance: [{ title: 'Finance', href: '/portal/finance' }],
     itda: [{ title: 'IT-DA', href: '/portal/itda' }],
-    super: [
-      { title: 'Admin', href: '/portal/admin' },
-      { title: 'Offer generation', href: '/portal/admin/offer-generation' },
-      { title: 'Email outbox', href: '/portal/admin/outbox' },
-    ],
+    coordinator: [{ title: 'Preference form', href: '/portal/preferences' }],
+    probationer: [{ title: 'Portal', href: '/portal' }],
+    super: superSteps,
+    super_ro: superSteps,
   };
   return [...(byRole[role] ?? []), ...common];
 };

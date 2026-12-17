@@ -348,4 +348,4 @@ export const mergeDivisions = (existing: string, auto: string[]) =>
 
 /** Roles allowed to change member roles / remove members (not Admin). */
 export const canManageMemberRoles = (role: string | null | undefined) =>
-  role === 'super' || role === 'president';
+  role === 'super' || role === 'president' || role === 'itda';

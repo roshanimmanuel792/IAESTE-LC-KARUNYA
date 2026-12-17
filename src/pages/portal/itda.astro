@@ -6,11 +6,13 @@ import PortalNav from '../../components/PortalNav.astro';
 import { db, writeAudit, type Offer } from '../../lib/db';
 import {
   itdaTemplateStatusLabel,
+  karunyaDivisions,
   modeLabel,
   parseInternshipMode,
   parseItdaTemplateStatus,
   parseOfferSource,
   sourceLabel,
+  validEmail,
   type ItdaTemplateStatus,
 } from '../../lib/members';
 
@@ -18,42 +20,80 @@ const me = Astro.locals.member!;
 const messages: Record<string, string> = {
   completed: 'Marked Completed Template Design for Offers.',
   pending: 'Moved back to Templates Design Pending.',
+  added: 'Member added.',
 };
 const errors: string[] = [];
+const addValues = { email: '', name: '', register_number: '', division: '' };
 
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
-  const id = String(form.get('id') ?? '').trim().slice(0, 36);
-  const status = parseItdaTemplateStatus(String(form.get('status') ?? ''));
+  const intent = String(form.get('intent') ?? '');
   const ip = Astro.request.headers.get('cf-connecting-ip') ?? '';
-  if (!id || !status) {
-    errors.push('Invalid checklist update.');
-  } else {
-    const offer = await db()
-      .prepare(
-        `SELECT id, offer_number FROM offers
-         WHERE id = ? AND COALESCE(lifecycle, CASE WHEN is_open = 1 THEN 'released' ELSE 'closed' END) IN ('released', 'closed')`,
-      )
-      .bind(id)
-      .first<{ id: string; offer_number: string }>();
-    if (!offer) {
-      errors.push('That released offer was not found.');
+
+  if (intent === 'member-add') {
+    const get = (k: string, max = 200) => String(form.get(k) ?? '').trim().slice(0, max);
+    addValues.email = get('email', 200).toLowerCase();
+    addValues.name = get('name', 100);
+    addValues.register_number = get('register_number', 15).toUpperCase();
+    addValues.division = get('division', 120);
+    if (!validEmail(addValues.email)) errors.push('Enter a valid @karunya.edu.in email.');
+    if (addValues.name.length < 2) errors.push('Enter a name.');
+    if (addValues.division && !karunyaDivisions.includes(addValues.division as (typeof karunyaDivisions)[number]))
+      errors.push('Choose a valid division, or leave it blank.');
+    if (!errors.length) {
+      const exists = await db().prepare(`SELECT email FROM members WHERE email = ?`).bind(addValues.email).first();
+      if (exists) errors.push('That email is already on the roster.');
+      else {
+        await db()
+          .prepare(
+            `INSERT INTO members (email, name, register_number, role, division, desk_access)
+             VALUES (?, ?, ?, 'member', ?, '')`,
+          )
+          .bind(addValues.email, addValues.name, addValues.register_number, addValues.division)
+          .run();
+        await writeAudit({
+          actorEmail: me.email,
+          actorName: me.name,
+          action: 'member_added',
+          entity: addValues.email,
+          detail: 'member',
+          ip,
+        });
+        return Astro.redirect('/portal/itda?msg=added#roster');
+      }
+    }
+  }
+
+  if (intent !== 'member-add') {
+    const id = String(form.get('id') ?? '').trim().slice(0, 36);
+    const status = parseItdaTemplateStatus(String(form.get('status') ?? ''));
+    if (!id || !status) {
+      errors.push('Invalid checklist update.');
     } else {
-      await db()
+      const offer = await db()
         .prepare(
-          `UPDATE offers SET itda_template_status = ? WHERE id = ?`,
+          `SELECT id, offer_number FROM offers
+           WHERE id = ? AND COALESCE(lifecycle, CASE WHEN is_open = 1 THEN 'released' ELSE 'closed' END) IN ('released', 'closed')`,
         )
-        .bind(status, id)
-        .run();
-      await writeAudit({
-        actorEmail: me.email,
-        actorName: me.name,
-        action: status === 'completed' ? 'itda_template_completed' : 'itda_template_pending',
-        entity: id,
-        detail: offer.offer_number,
-        ip,
-      });
-      return Astro.redirect(`/portal/itda?msg=${status}`);
+        .bind(id)
+        .first<{ id: string; offer_number: string }>();
+      if (!offer) {
+        errors.push('That released offer was not found.');
+      } else {
+        await db()
+          .prepare(`UPDATE offers SET itda_template_status = ? WHERE id = ?`)
+          .bind(status, id)
+          .run();
+        await writeAudit({
+          actorEmail: me.email,
+          actorName: me.name,
+          action: status === 'completed' ? 'itda_template_completed' : 'itda_template_pending',
+          entity: id,
+          detail: offer.offer_number,
+          ip,
+        });
+        return Astro.redirect(`/portal/itda?msg=${status}`);
+      }
     }
   }
 }
@@ -120,6 +160,29 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
         <ul>{errors.map((e) => <li>{e}</li>)}</ul>
       </div>
     )}
+
+    <p class="label" id="roster">Add member</p>
+    <details class="panel" open={!!addValues.email || errors.some((e) => e.includes('email') || e.includes('roster') || e.includes('name') || e.includes('division'))}>
+      <summary class="h2">Add a single member</summary>
+      <form class="form" method="post">
+        <input type="hidden" name="intent" value="member-add" />
+        <div class="row">
+          <label class="field"><span>Email</span><input name="email" type="email" required maxlength="200" value={addValues.email} /></label>
+          <label class="field"><span>Name</span><input name="name" required maxlength="100" value={addValues.name} /></label>
+        </div>
+        <div class="row">
+          <label class="field"><span>Register number</span><input name="register_number" maxlength="15" value={addValues.register_number} /></label>
+          <label class="field">
+            <span>Division</span>
+            <select name="division">
+              <option value="">-</option>
+              {karunyaDivisions.map((d) => <option value={d} selected={d === addValues.division}>{d}</option>)}
+            </select>
+          </label>
+        </div>
+        <div class="send"><button class="btn" type="submit">Add member</button></div>
+      </form>
+    </details>
 
     <p class="label">Templates Designed checklist</p>
 
@@ -229,7 +292,6 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
   }
   th { font-weight: 500; color: var(--muted); }
   .check { display: inline-block; max-width: 16rem; line-height: 1.35; }
-  .check--done { color: #2e7d4f; }
   .actions { white-space: nowrap; }
   .actions form { margin: 0; }
   .actions button {
@@ -240,4 +302,9 @@ const msg = messages[Astro.url.searchParams.get('msg') ?? ''];
     border: 0;
     padding: 0;
   }
+  .panel { border: 1px solid var(--line); padding: var(--s-4); margin-bottom: var(--s-4); }
+  .form .row { display: grid; gap: var(--s-3); }
+  @media (min-width: 40rem) { .form .row { grid-template-columns: 1fr 1fr; } }
+  .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: var(--fs-sm); }
+  .send { margin-top: var(--s-3); }
 </style>

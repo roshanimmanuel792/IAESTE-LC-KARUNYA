@@ -12,10 +12,10 @@ import {
   sessionCookie,
   type Member,
 } from '../../../lib/auth';
-import { db } from '../../../lib/db';
+import { db, writeAudit } from '../../../lib/db';
 
 export const prerender = false;
-export const GET: APIRoute = async ({ url, cookies, redirect }) => {
+export const GET: APIRoute = async ({ url, cookies, redirect, clientAddress, request }) => {
   const saved = cookies.get(oauthCookie)?.value;
   // Burn the one-time cookie only after state matches (or after finishGoogle validates it).
   // A cross-site top-level GET with SameSite=Lax must not abort an in-progress login.
@@ -42,6 +42,15 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
 
   const member = await db().prepare('SELECT * FROM members WHERE email = ?').bind(result.email).first<Member>();
   if (!member) return redirect('/portal/join');
+
+  await writeAudit({
+    actorEmail: member.email,
+    actorName: member.name,
+    action: 'login',
+    entity: member.email,
+    detail: member.role,
+    ip: request.headers.get('cf-connecting-ip') ?? clientAddress ?? '',
+  });
 
   return redirect(safeNext(oauthNext(saved)) ?? home(member.role));
 };
